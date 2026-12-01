@@ -1,0 +1,105 @@
+[[multi-env-clusters]]
+== Multi-Environment Red Hat OpenShift Cluster and Virtual Machine Creation and Management
+
+Placing clusters is how you decide where virtual machines, containers, and applications run on OpenShift 5. When you create the cluster yourself, you choose the region, the label, and the policy boundary before any workload lands there.
+
+[[hub-cluster-overview]]
+=== RHACM Management Cluster Overview
+
+Red Hat Advanced Cluster Management (RHACM) is the control plane for the fleet. From one console you create clusters, place virtual machines, and later target policy at the clusters that should run a given workload.
+
+=== Create and Manage Kubernetes Clusters
+
+Red Hat Advanced Cluster Management for Kubernetes (RHACM) simplifies the deployment and management of new OpenShift clusters. Strategies such as IPI and the Assisted Installer are available, but RHACM takes it a step further, allowing you to deploy new clusters with just a few clicks using the cluster creation wizard.
+
+*For the first exercise, you will deploy a new cluster in the EMEA region so that you will have local, US and EMEA clusters to deploy your applications to.*
+
+.Procedure
+. On the top left of the OpenShift Console, click the "Hamburger" drop down and select *Fleet Management* -> *Infrastructure* -> *Clusters*
++
+image::08-dropdown-menu.png[link=self, window=blank, width=100%, Create VM]
++
+[NOTE]
+====
+If you don't see the dropdown your window is not wide enough - just click the "hamburger menu" (the three dashes) to reveal the side menu.
+====
++
+. Next, click on the *Create cluster* button in the center of the screen:
++
+image::103-create-cluster.png[link=self, window=blank, width=100%, Create Cluster]
++
+. Click on the *Red Hat OpenShift Virtualization* button. You will see one option for the control plane type: *Hosted*
++
+image::104-aws-credentials.png[link=self, window=blank, width=100%, AWS Credentials]
++
+NOTE: You'll notice that the only option already highlighted is Red Hat OpenShift Virtualization, indicating that your credentials are saved for the purpose of speeding up this lab.
++
+. Click on the *Hosted* option.
+. Leave the *Infrastructure provider credential* as *hcp*.
+. Name your cluster *hcp-emea*
++
+[source,sh,subs="attributes",role=execute]
+----
+hcp-emea
+----
++
+. Verify that is on the *clusters* space for the hosted cluster namespace
+. Select *managed* for the `Cluster Set`
+. Next, select the release image *OpenShift 4.21.0* (or whatever the current 4.21.x release image is).
+. Select *Single replica* for both the *Controller availability policy* and the *Infrastructure availability policy*.
+. Under Additional Labels enter *location=emea*
++
+[source,sh,subs="attributes",role=execute]
+----
+location=emea
+----
++
+[NOTE]
+====
+Single replica means components are not expected to be resilient to problems across most fault boundaries associated with high availability. This usually means running critical workloads with just 1 replica and with toleration of full disruption of the component.
+====
++
+. Click on *Next* to continue.
++
+image::105-create-cluster-details.png[link=self, window=blank, width=100%, Create Cluster Details]
++
+====
+*On the next screen you can customize the name for the node pools, the amount of pool replicas, cores and memory.*
+====
++
+. Enter the name `hcp-emea` for the *Node pool name* and leave the other details as default.
++
+[source,sh,subs="attributes",role=execute]
+----
+hcp-emea
+----
++
+. Click on *Next* to proceed.
++
+image::106-create-cluster-nodepools.png[link=self, window=blank, width=100%, Create Cluster NodePools]
++
+[NOTE]
+====
+The next screen allows you to configure storage mappings type to use and its associated variables. We will leave these as default as these have already been configured on the backend and you do not need to change them.
+====
++
+. Click on *Next* to proceed.
++
+image::107-create-cluster-networking.png[link=self, window=blank, width=100%, Create Cluster Networking]
++
+====
+*Once you are on the final Review section you will see a description of the cluster you are creating.*
+====
++
+. Click the blue *Create* button to start the deployment process.
++
+image::108-create-cluster-summary-create.png[link=self, window=blank, width=100%, Create Cluster Summary Page]
+
+[start=18]
+. Sit back and watch RHACM do its thing. You should see the Cluster creation process starting in the UI.
++
+image::03-cluster-creation.png[link=self, window=blank, width=100%, View New Cluster]
++
+NOTE: Deploying this Hosted Control Plane (HCP) cluster will take about 5 to 10 minutes. Please continue the lab while waiting for this cluster to provision, we will use it later on.
+
+[[multi-env-workloads]]

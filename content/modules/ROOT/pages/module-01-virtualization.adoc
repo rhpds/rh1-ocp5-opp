@@ -2,139 +2,21 @@
 
 = Virtualization
 
+Most enterprise workloads still run as virtual machines. OpenShift Virtualization runs those machines on the same platform as containers, so modernization is a step you take one application at a time. The guest stays the one you already trust. Placement, policy, and security move onto the fleet you are already operating, which is the work in this module.
+
+The savings come from the second stack you no longer have to keep. A dedicated hypervisor platform has its own licenses, management tools, and operating skills. The virtual machine on OpenShift uses the workers, the fleet control plane, and the security tooling you already pay for. One platform carries the workload you are modernizing and the containers and AI applications you build next.
+
+== In this module
+
 In this module you place a cluster, then create one virtual machine workload. Ask Red Hat OpenShift Lightspeed to create it. If Lightspeed does not leave a running machine, create the same machine from a template. Then confirm the cluster that hosts the virtual machine is compliant in Red Hat Advanced Cluster Security (RHACS), using results collected by the Compliance Operator, and review the vulnerabilities RHACS reports for that virtual machine. Application placement and image signing stay in Module 3.
-
-**Operational and Security Sovereignty** means ensuring your organization can operate technology independently and autonomously, with complete control over your data, infrastructure, and security information.
-
-This requires a flexible platform that can be used to deploy and manage your clusters, containers, virtual machines, and AI applications, while providing hardened authorization, authentication, data controls, encryption, vulnerability management, and more.
-
-[[multi-env-clusters]]
-== Multi-Environment Red Hat OpenShift Cluster and Virtual Machine Creation and Management
-
-Placing clusters is how you decide where virtual machines, containers, and applications run on OpenShift 5. When you create the cluster yourself, you choose the region, the label, and the policy boundary before any workload lands there.
-
-[[hub-cluster-overview]]
-=== RHACM Management Cluster Overview
-
-Red Hat Advanced Cluster Management (RHACM) is the control plane for the fleet. From one console you create clusters, place virtual machines, and later target policy at the clusters that should run a given workload.
-
-=== Create and Manage Kubernetes Clusters
-
-Red Hat Advanced Cluster Management for Kubernetes (RHACM) simplifies the deployment and management of new OpenShift clusters. Strategies such as IPI and the Assisted Installer are available, but RHACM takes it a step further, allowing you to deploy new clusters with just a few clicks using the cluster creation wizard.
-
-*For the first exercise, you will deploy a new cluster in the EMEA region so that you will have local, US and EMEA clusters to deploy your applications to.*
-
-.Procedure
-. On the top left of the OpenShift Console, click the "Hamburger" drop down and select *Fleet Management* -> *Infrastructure* -> *Clusters*
-+
-image::08-dropdown-menu.png[link=self, window=blank, width=100%, Create VM]
-+
-[NOTE]
-====
-If you don't see the dropdown your window is not wide enough - just click the "hamburger menu" (the three dashes) to reveal the side menu.
-====
-+
-. Next, click on the *Create cluster* button in the center of the screen:
-+
-image::103-create-cluster.png[link=self, window=blank, width=100%, Create Cluster]
-+
-. Click on the *Red Hat OpenShift Virtualization* button. You will see one option for the control plane type: *Hosted*
-+
-image::104-aws-credentials.png[link=self, window=blank, width=100%, AWS Credentials]
-+
-NOTE: You'll notice that the only option already highlighted is Red Hat OpenShift Virtualization, indicating that your credentials are saved for the purpose of speeding up this lab.
-+
-. Click on the *Hosted* option.
-. Leave the *Infrastructure provider credential* as *hcp*.
-. Name your cluster *hcp-emea*
-+
-[source,sh,subs="attributes",role=execute]
-----
-hcp-emea
-----
-+
-. Verify that is on the *clusters* space for the hosted cluster namespace
-. Select *managed* for the `Cluster Set`
-. Next, select the release image *OpenShift 4.21.0* (or whatever the current 4.21.x release image is).
-. Select *Single replica* for both the *Controller availability policy* and the *Infrastructure availability policy*.
-. Under Additional Labels enter *location=emea*
-+
-[source,sh,subs="attributes",role=execute]
-----
-location=emea
-----
-+
-[NOTE]
-====
-Single replica means components are not expected to be resilient to problems across most fault boundaries associated with high availability. This usually means running critical workloads with just 1 replica and with toleration of full disruption of the component.
-====
-+
-. Click on *Next* to continue.
-+
-image::105-create-cluster-details.png[link=self, window=blank, width=100%, Create Cluster Details]
-+
-====
-*On the next screen you can customize the name for the node pools, the amount of pool replicas, cores and memory.*
-====
-+
-. Enter the name `hcp-emea` for the *Node pool name* and leave the other details as default.
-+
-[source,sh,subs="attributes",role=execute]
-----
-hcp-emea
-----
-+
-. Click on *Next* to proceed.
-+
-image::106-create-cluster-nodepools.png[link=self, window=blank, width=100%, Create Cluster NodePools]
-+
-[NOTE]
-====
-The next screen allows you to configure storage mappings type to use and its associated variables. We will leave these as default as these have already been configured on the backend and you do not need to change them.
-====
-+
-. Click on *Next* to proceed.
-+
-image::107-create-cluster-networking.png[link=self, window=blank, width=100%, Create Cluster Networking]
-+
-====
-*Once you are on the final Review section you will see a description of the cluster you are creating.*
-====
-+
-. Click the blue *Create* button to start the deployment process.
-+
-image::108-create-cluster-summary-create.png[link=self, window=blank, width=100%, Create Cluster Summary Page]
-
-[start=18]
-. Sit back and watch RHACM do its thing. You should see the Cluster creation process starting in the UI.
-+
-image::03-cluster-creation.png[link=self, window=blank, width=100%, View New Cluster]
-+
-NOTE: Deploying this Hosted Control Plane (HCP) cluster will take about 5 to 10 minutes. Please continue the lab while waiting for this cluster to provision, we will use it later on.
-
-[[multi-env-workloads]]
 
 == Multi-environment Workload Creation, Management, and Observability
 
 Virtual machines, containers, and AI workloads belong on the clusters you choose, not on whichever cluster is closest.
 
-RHACM lets you see those workloads from one console. The virtual machine in this module is created on the hub, first with OpenShift Lightspeed and then from a template if Lightspeed does not create it.
+RHACM lets you see those workloads from one console and manage them from one place. WIth OpenShift Lightspeed, you can create and manage the virtual machine workload with a command in the OpenShift console.
 
-[[virtual-migration-toolkit]]
-
-== Virtual migration toolkit
-
-The Migration Toolkit for Virtualization is the product that moves an existing virtual machine onto OpenShift Virtualization. This environment has no VMware or remote OpenShift source to migrate from, so that wizard is not available here. The same outcome is a Red Hat Enterprise Linux virtual machine on this cluster. Create that workload with OpenShift Lightspeed. If Lightspeed does not leave the machine running, create the same machine from the Red Hat Enterprise Linux 9 template.
-
-Name the virtual machine `rhel9-lab-vm`. A virtual machine named *rhel-webserver* is already on the hub. Later exercises use it. Do not delete it or power it off.
-
-By the end of this exercise, you will:
-
-* Ask OpenShift Lightspeed to create `rhel9-lab-vm`
-* Create that same virtual machine from a template when Lightspeed does not
-* Leave both `rhel9-lab-vm` and `rhel-webserver` running
-
-=== Create the workload with OpenShift Lightspeed
+=== Create the VM workload with OpenShift Lightspeed
 
 .Procedure
 . In the OpenShift console, open *Virtualization*. If the console asks which cluster, stay on *local-cluster*.
@@ -143,10 +25,10 @@ By the end of this exercise, you will:
 +
 [source,role="execute"]
 ----
-Create a virtual machine named rhel9-lab-vm from the Red Hat Enterprise Linux 9 VM template on local-cluster. Use the available boot source, start the virtual machine after creation, and set spec.domain.devices.autoattachVSOCK to true so Red Hat Advanced Cluster Security can scan the guest. Do not change or delete rhel-webserver.
+Create a virtual machine named rhel9-lab-vm from the Red Hat Enterprise Linux 9 VM template on local-cluster. Use the available boot source, start the virtual machine after creation, and set spec.domain.devices.autoattachVSOCK to true so Red Hat Advanced Cluster Security can scan the guest.
 ----
 +
-. Read the reply before you approve anything. Accept the change only when the manifest is a `VirtualMachine` named `rhel9-lab-vm`, the boot source is the Red Hat Enterprise Linux 9 template, and it does not touch `rhel-webserver`.
+. Read the reply before you approve anything. Accept the change only when the manifest is a `VirtualMachine` named `rhel9-lab-vm` and the boot source is the Red Hat Enterprise Linux 9 template.
 . If Lightspeed shows an *Apply* or *Create* action, approve it. Wait until the virtual machine status is *Running*. This can take a few minutes.
 
 === Verify
@@ -156,16 +38,14 @@ Create a virtual machine named rhel9-lab-vm from the Red Hat Enterprise Linux 9 
 oc get vm -A
 ----
 
-Expected output includes both virtual machines. Status values should be `Running`:
+Expected output is the virtual machine you just created. Status should be `Running`:
 
 ----
 NAMESPACE        NAME             AGE   STATUS    READY
 <project>        rhel9-lab-vm     3m    Running   True
-<project>        rhel-webserver   1h    Running   True
 ----
 
 * `rhel9-lab-vm` exists and is Running
-* `rhel-webserver` is still Running
 
 If `rhel9-lab-vm` is missing, or Lightspeed only described the steps, create it from the template.
 
@@ -207,7 +87,20 @@ oc get vm -A
 ----
 
 * `rhel9-lab-vm` is Running
-* `rhel-webserver` is still Running
+
+[[virtual-migration-toolkit]]
+
+== Virtual migration toolkit
+
+The Migration Toolkit for Virtualization is the product that moves an existing virtual machine onto OpenShift Virtualization. This environment has no VMware or remote OpenShift source to migrate from, so that wizard is not available here. The same outcome is a Red Hat Enterprise Linux virtual machine on this cluster. Create that workload with OpenShift Lightspeed. If Lightspeed does not leave the machine running, create the same machine from the Red Hat Enterprise Linux 9 template.
+
+Name the virtual machine `rhel9-lab-vm`. This environment starts with no virtual machines. You create this one.
+
+By the end of this exercise, you will:
+
+* Ask OpenShift Lightspeed to create `rhel9-lab-vm`
+* Create that same virtual machine from a template when Lightspeed does not
+* Leave `rhel9-lab-vm` running
 
 [[virt-workload-compliance]]
 
@@ -274,8 +167,8 @@ RHACS indexes packages inside a Red Hat Enterprise Linux virtual machine when th
 . In the *Advanced Cluster Security* tab, go to *Vulnerability Management* -> *Results*.
 . Open the *Virtual Machines* tab.
 . Find `rhel9-lab-vm`. The *Scanned packages* column shows whether the guest agent is reporting and whether packages were indexed.
-. If `rhel9-lab-vm` has no indexed packages yet, open `rhel-webserver` instead. It is the same kind of RHEL workload and is already on the cluster. Do not power it off.
-. Open the virtual machine and review the findings. For one vulnerability, note the severity, the affected package, and any fix version.
+. If that column is still empty, the guest has not reported yet. Note that, and continue. Do not power the virtual machine off.
+. Open the virtual machine and review the findings. For one vulnerability, note the severity, the affected package, and any fix version. When no packages are indexed yet, record that the guest has not been scanned.
 
 === Ask OpenShift Lightspeed to query RHACS
 
@@ -285,7 +178,7 @@ RHACS indexes packages inside a Red Hat Enterprise Linux virtual machine when th
 +
 [source,role="execute"]
 ----
-Query Red Hat Advanced Cluster Security for vulnerabilities in the virtual machine rhel9-lab-vm. Summarize the highest severity findings, the affected packages, and whether the guest has been scanned. If rhel9-lab-vm has no results, query rhel-webserver instead. Do not delete or power off either virtual machine.
+Query Red Hat Advanced Cluster Security for vulnerabilities in the virtual machine rhel9-lab-vm. Summarize the highest severity findings, the affected packages, and whether the guest has been scanned. If the guest has not been indexed yet, say so. Do not delete or power off the virtual machine.
 ----
 +
 . Compare the reply with the virtual machine you opened in RHACS.
@@ -299,7 +192,7 @@ If Lightspeed cannot reach RHACS, keep the console results from the previous pro
 
 * You opened a virtual machine on *Vulnerability Management* -> *Results* -> *Virtual Machines*
 * You can name one finding, or you can say the *Scanned packages* column shows the guest has not been indexed yet
-* `rhel9-lab-vm` and `rhel-webserver` are still Running
+* `rhel9-lab-vm` is still Running
 
 [[virtualization-takeaways]]
 == Virtualization takeaways
