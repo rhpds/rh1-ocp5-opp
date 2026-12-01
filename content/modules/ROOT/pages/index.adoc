@@ -39,7 +39,7 @@ This lab is organized into three modules, plus an optional extra:
 * xref:module-01-virtualization.adoc[Module 1: Virtualization] - Create a virtual machine with OpenShift Lightspeed or from a template, then check compliance and vulnerabilities in RHACS
 * xref:module-02-ai-adoption.adoc[Module 2: AI Adoption] - Agentic troubleshooting, MCP server, and MCP gateway
 * xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty] - Policy, workload identity, and certificate rotation for the application that is already running
-* xref:module-04-extra.adoc[Extra] - Lightwell and the trusted software supply chain, about 30 minutes
+* xref:module-04-extra.adoc[Extra Work - Trusted Software Supply Chain] - Lightwell and the trusted software supply chain, about 30 minutes
 * xref:conclusion.adoc[Conclusion] - Summary, key takeaways, and next steps
 
 [[getting-started]]
@@ -122,6 +122,21 @@ QUAY_HOST=$(oc get route quay-quay -n quay -o jsonpath='{.spec.host}')
 curl -sk -u {quay_admin_username}:{quay_admin_password} "https://${QUAY_HOST}/api/v1/user/"
 podman login "https://${QUAY_HOST}" -u {quay_admin_username} -p {quay_admin_password} --tls-verify=false
 ----
+
+=== Bastion SSH
+
+The *Terminal* tab is already connected to the bastion. Use these details to open the same host from your own machine.
+
+[source,sh,subs="attributes"]
+----
+{bastion_ssh_command}
+----
+
+[cols="1,1"]
+|===
+| *Username:* | {bastion_ssh_user_name}
+| *Password:* | {bastion_ssh_password}
+|===
 
 [[whats-next]]
 == What's Next
