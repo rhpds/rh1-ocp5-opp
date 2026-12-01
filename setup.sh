@@ -1,0 +1,358 @@
+#!/bin/bash
+# Check the pre-installed lab platform and fill in anything that is missing.
+#
+# Already provided by the lab catalog, and only checked here:
+#   local-cluster, aws-us, RHACM, RHACS, Quay, OpenShift GitOps,
+#   Compliance Operator, Trusted Artifact Signer, Zero Trust Workload Identity Manager
+#
+# Installed or deployed when missing:
+#   podman and cosign on this bastion
+#   QUAY_USER and QUAY_URL in ~/.bashrc
+#   insecure demo applications on both clusters
+#   patient-portal on both clusters, and the Fleet Management application
+#   that places it (skupper-patient-demo)
+#
+# Re-running is safe. Pass --check to report gaps without changing anything.
+
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CHECK_ONLY=0
+FAILURES=()
+
+DEMO_APPS_REPO="${DEMO_APPS_REPO:-https://github.com/mfosterrox/demo-applications.git}"
+DEMO_APPS_REF="${DEMO_APPS_REF:-main}"
+DEMO_APPS_DIR="${DEMO_APPS_DIR:-${HOME}/demo-applications}"
+COSIGN_VERSION="${COSIGN_VERSION:-v2.6.5}"
+QUAY_USER_VALUE="${QUAY_USER_VALUE:-quayadmin}"
+CONTEXTS=(local-cluster aws-us)
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+log() { echo -e "${GREEN}[setup]${NC} $*"; }
+warn() { echo -e "${YELLOW}[setup]${NC} $*"; }
+err() { echo -e "${RED}[setup]${NC} $*" >&2; }
+
+fail() {
+  FAILURES+=("$1")
+  err "$1"
+}
+
+usage() {
+  echo "Usage: bash setup.sh [--check]"
+  echo "  --check   Report what is missing. Do not install or deploy."
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --check) CHECK_ONLY=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) err "Unknown option: $1"; usage; exit 2 ;;
+  esac
+  shift
+done
+
+context_exists() {
+  oc config get-contexts -o name 2>/dev/null | sed 's|^context/||' | grep -qx "$1"
+}
+
+oc_ctx() {
+  local ctx="$1"
+  shift
+  oc --context="$ctx" "$@"
+}
+
+require_oc() {
+  if ! command -v oc >/dev/null 2>&1; then
+    fail "oc is not installed"
+    return
+  fi
+  if ! oc whoami >/dev/null 2>&1; then
+    fail "oc is not logged in"
+  fi
+}
+
+check_contexts() {
+  local ctx
+  for ctx in "${CONTEXTS[@]}"; do
+    if ! context_exists "$ctx"; then
+      fail "OpenShift context ${ctx} is missing"
+    elif ! oc_ctx "$ctx" whoami >/dev/null 2>&1; then
+      fail "OpenShift context ${ctx} is not logged in"
+    else
+      log "Context ${ctx} is logged in as $(oc_ctx "$ctx" whoami)"
+    fi
+  done
+}
+
+check_platform() {
+  local ctx="local-cluster"
+  context_exists "$ctx" || return 0
+
+  if oc_ctx "$ctx" get route quay-quay -n quay -o jsonpath='{.spec.host}' >/dev/null 2>&1; then
+    log "Quay route is present"
+  else
+    fail "Quay route quay-quay is missing in namespace quay"
+  fi
+
+  if oc_ctx "$ctx" get central -n stackrox -o name >/dev/null 2>&1; then
+    log "RHACS Central is present"
+  else
+    fail "RHACS Central is missing in namespace stackrox"
+  fi
+
+  local csvs
+  csvs="$(oc_ctx "$ctx" get csv -n openshift-compliance -o jsonpath='{range .items[*]}{.metadata.name}{" "}{end}' 2>/dev/null || true)"
+  if [[ "$csvs" == *compliance-operator* ]]; then
+    log "Compliance Operator is present"
+  else
+    fail "Compliance Operator is missing in namespace openshift-compliance"
+  fi
+
+  local kind url tas_ok=1
+  for kind in fulcio rekor tuf; do
+    url="$(oc_ctx "$ctx" get "$kind" securesign -n trusted-artifact-signer -o jsonpath='{.status.url}' 2>/dev/null || true)"
+    if [[ -z "$url" ]]; then
+      tas_ok=0
+    fi
+  done
+  if [[ "$tas_ok" -eq 1 ]]; then
+    log "Trusted Artifact Signer is Ready"
+  else
+    fail "Trusted Artifact Signer is not Ready in namespace trusted-artifact-signer"
+  fi
+
+  if oc_ctx "$ctx" get deploy zero-trust-workload-identity-manager-controller-manager \
+      -n zero-trust-workload-identity-manager >/dev/null 2>&1; then
+    log "Zero Trust Workload Identity Manager is present"
+  else
+    fail "Zero Trust Workload Identity Manager controller is missing"
+  fi
+
+  if oc_ctx "$ctx" get applicationset -n openshift-gitops >/dev/null 2>&1; then
+    log "OpenShift GitOps is present"
+  else
+    fail "OpenShift GitOps is missing in namespace openshift-gitops"
+  fi
+}
+
+install_package() {
+  local bin="$1"
+  shift
+  if command -v "$bin" >/dev/null 2>&1; then
+    log "${bin} is already installed"
+    return 0
+  fi
+  if [[ "$CHECK_ONLY" -eq 1 ]]; then
+    fail "${bin} is not installed"
+    return 0
+  fi
+  if ! command -v dnf >/dev/null 2>&1; then
+    fail "dnf is not available, so ${bin} was not installed"
+    return 0
+  fi
+  log "Installing ${bin}"
+  if ! sudo dnf -y install "$@"; then
+    fail "Failed to install ${bin}"
+  fi
+}
+
+install_cosign() {
+  if command -v cosign >/dev/null 2>&1 && cosign version >/dev/null 2>&1; then
+    log "cosign is already installed ($(command -v cosign))"
+    return 0
+  fi
+  if [[ "$CHECK_ONLY" -eq 1 ]]; then
+    fail "cosign is not installed"
+    return 0
+  fi
+  local arch goarch tmp
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64|amd64) goarch=amd64 ;;
+    aarch64|arm64) goarch=arm64 ;;
+    *) fail "Unsupported architecture for cosign: ${arch}"; return 0 ;;
+  esac
+  tmp="$(mktemp)"
+  log "Installing cosign ${COSIGN_VERSION}"
+  if ! curl -fsSL -o "$tmp" "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-${goarch}"; then
+    rm -f "$tmp"
+    fail "Failed to download cosign ${COSIGN_VERSION}"
+    return 0
+  fi
+  chmod +x "$tmp"
+  if ! sudo mv "$tmp" /usr/local/bin/cosign; then
+    rm -f "$tmp"
+    fail "Failed to install cosign into /usr/local/bin"
+    return 0
+  fi
+  if ! cosign version >/dev/null 2>&1; then
+    fail "cosign was installed but does not run"
+  fi
+}
+
+configure_quay() {
+  local ctx="local-cluster" host bashrc
+  context_exists "$ctx" || return 0
+  host="$(oc_ctx "$ctx" get route quay-quay -n quay -o jsonpath='{.spec.host}' 2>/dev/null || true)"
+  host="${host#https://}"
+  host="${host#http://}"
+  if [[ -z "$host" ]]; then
+    fail "Could not read the Quay route, so QUAY_URL was not set"
+    return 0
+  fi
+  log "Quay registry is ${host}"
+  if [[ "$CHECK_ONLY" -eq 1 ]]; then
+    return 0
+  fi
+  bashrc="${HOME}/.bashrc"
+  touch "$bashrc"
+  sed -i '/^# rh1-ocp5-opp Quay$/d' "$bashrc"
+  sed -i '/^export QUAY_USER=/d' "$bashrc"
+  sed -i '/^export QUAY_URL=/d' "$bashrc"
+  cat >>"$bashrc" <<EOF
+
+# rh1-ocp5-opp Quay
+export QUAY_USER=${QUAY_USER_VALUE}
+export QUAY_URL="${host}"
+EOF
+  log "Wrote QUAY_USER and QUAY_URL to ${bashrc}. Run: source ~/.bashrc"
+}
+
+clone_demo_apps() {
+  if [[ -d "${DEMO_APPS_DIR}/.git" ]]; then
+    log "demo-applications is already at ${DEMO_APPS_DIR}"
+    if [[ "$CHECK_ONLY" -eq 0 ]]; then
+      git -C "$DEMO_APPS_DIR" pull --ff-only >/dev/null 2>&1 || warn "Could not fast-forward ${DEMO_APPS_DIR}; using the copy already there"
+    fi
+    return 0
+  fi
+  if [[ "$CHECK_ONLY" -eq 1 ]]; then
+    fail "demo-applications is not cloned at ${DEMO_APPS_DIR}"
+    return 0
+  fi
+  log "Cloning demo-applications"
+  if ! git clone --branch "$DEMO_APPS_REF" "$DEMO_APPS_REPO" "$DEMO_APPS_DIR"; then
+    fail "Failed to clone ${DEMO_APPS_REPO}"
+  fi
+}
+
+deploy_insecure_apps() {
+  local manifest_root="${DEMO_APPS_DIR}/k8s-deployment-manifests"
+  local ctx file applied=0 failed_files=0
+  if [[ ! -d "$manifest_root" ]]; then
+    if [[ "$CHECK_ONLY" -eq 0 ]]; then
+      fail "Insecure application manifests are missing at ${manifest_root}"
+    fi
+    return 0
+  fi
+  if [[ "$CHECK_ONLY" -eq 1 ]]; then
+    for ctx in "${CONTEXTS[@]}"; do
+      context_exists "$ctx" || continue
+      if oc_ctx "$ctx" get ns juice-shop >/dev/null 2>&1; then
+        log "Insecure applications are already on ${ctx}"
+      else
+        fail "Insecure applications are not deployed on ${ctx}"
+      fi
+    done
+    return 0
+  fi
+  while IFS= read -r file; do
+    for ctx in "${CONTEXTS[@]}"; do
+      context_exists "$ctx" || continue
+      if oc_ctx "$ctx" apply -f "$file" >/dev/null; then
+        applied=$((applied + 1))
+      else
+        failed_files=$((failed_files + 1))
+        warn "Apply failed on ${ctx}: ${file#${manifest_root}/}"
+      fi
+    done
+  done < <(find "$manifest_root" \( -name '*.yaml' -o -name '*.yml' \) -type f \
+    ! -path '*/emojivoto/*' \
+    ! -name '*emojivoto*' \
+    ! -name '* copy.yaml' \
+    ! -name '* copy.yml' \
+    | sort)
+  log "Applied insecure application manifests (${applied} succeeded, ${failed_files} failed)"
+  for ctx in "${CONTEXTS[@]}"; do
+    context_exists "$ctx" || continue
+    if ! oc_ctx "$ctx" get ns juice-shop >/dev/null 2>&1; then
+      fail "juice-shop was not created on ${ctx}"
+    fi
+  done
+}
+
+deploy_patient_portal() {
+  local ctx workload_dir="${REPO_ROOT}/setup/workloads/patient-portal"
+  if [[ ! -d "$workload_dir" ]]; then
+    fail "patient-portal manifests are missing at ${workload_dir}"
+    return 0
+  fi
+  for ctx in "${CONTEXTS[@]}"; do
+    context_exists "$ctx" || continue
+    if oc_ctx "$ctx" get deploy frontend -n patient-portal >/dev/null 2>&1; then
+      log "patient-portal frontend is already on ${ctx}"
+      continue
+    fi
+    if [[ "$CHECK_ONLY" -eq 1 ]]; then
+      fail "patient-portal is not deployed on ${ctx}"
+      continue
+    fi
+    log "Deploying patient-portal on ${ctx}"
+    if ! oc_ctx "$ctx" apply -f "$workload_dir"; then
+      fail "Failed to deploy patient-portal on ${ctx}"
+    fi
+  done
+}
+
+place_patient_portal() {
+  local gitops="${REPO_ROOT}/setup/gitops/patient-portal.yaml"
+  if [[ ! -f "$gitops" ]]; then
+    fail "GitOps placement manifest is missing at ${gitops}"
+    return 0
+  fi
+  if [[ "$CHECK_ONLY" -eq 1 ]]; then
+    if context_exists local-cluster && oc_ctx local-cluster get applicationset skupper-patient-demo -n openshift-gitops >/dev/null 2>&1; then
+      log "Fleet Management application skupper-patient-demo is present"
+    else
+      fail "Fleet Management application skupper-patient-demo is missing"
+    fi
+    return 0
+  fi
+  context_exists local-cluster || return 0
+  log "Placing skupper-patient-demo through OpenShift GitOps"
+  if ! oc_ctx local-cluster apply -f "$gitops"; then
+    fail "Failed to create the skupper-patient-demo placement"
+  fi
+}
+
+main() {
+  log "Checking the lab platform"
+  require_oc
+  check_contexts
+  check_platform
+  install_package podman podman
+  install_cosign
+  configure_quay
+  clone_demo_apps
+  deploy_insecure_apps
+  deploy_patient_portal
+  place_patient_portal
+
+  echo
+  if [[ ${#FAILURES[@]} -eq 0 ]]; then
+    log "Lab setup is complete."
+    exit 0
+  fi
+  err "${#FAILURES[@]} problem(s) need attention:"
+  local item
+  for item in "${FAILURES[@]}"; do
+    err "  - ${item}"
+  done
+  exit 1
+}
+
+main

@@ -55,25 +55,26 @@ The environment has also already been pre-configured for you with the following 
 ** *Quay*: the console for image registry and artifacts
 ** *Terminal*: command line access to the OpenShift environment. You will run commands in this tab to deploy a few initial settings and interact with the applications.
 
-=== Install Insecure Applications While You Work on Module 1
+=== Prepare the lab environment
 
-We are going to deploy a bunch of insecure applications to the local cluster and ensure the lab is set up correctly.
+The platform consoles and operators are already installed. This command checks that installation, installs any missing workstation tools, and deploys demo applications that are not already on the clusters.
 
 *Procedure*
 
 [start=1]
-. Copy and paste the following commands into the *Terminal tab* on the right side of the screen.
+. Run the following commands in the *Terminal* tab.
 +
-[source,sh,subs="attributes",role=execute]
+[source,sh,role=execute]
 ----
-cd ~ && git clone https://github.com/rhpds/sovereign-cloud-showroom.git svc-lab
-cd ~/svc-lab
+cd ~
+if [ ! -d rh1-ocp5-opp ]; then git clone https://github.com/rhpds/rh1-ocp5-opp.git; fi
+cd rh1-ocp5-opp
 bash setup.sh
 ----
 
 [IMPORTANT]
 ====
-The following command can run while you work on the first module. You do not have to wait for it to finish before starting module 1. 
+You can start Module 1 while this command runs. You do not have to wait for it to finish.
 ====
 
 === OpenShift Console Access (and RHACM Console Access)

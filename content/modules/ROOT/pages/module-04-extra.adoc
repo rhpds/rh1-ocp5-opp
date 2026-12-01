@@ -165,14 +165,7 @@ cosign tree $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
 
 [NOTE]
 ====
-If `~/demo-applications` is missing, clone it before the rebuild:
-
-[source,role="execute"]
-----
-git clone https://github.com/mfosterrox/demo-applications.git ~/demo-applications
-----
-
-If cosign is missing, run `cd ~/svc-lab/tssc-setup && ./setup.sh` when that directory exists. A Lightwell rebuild and this signature are different statements. The `.rhlw` jar is the patched library. The cosign signature is your attestation of the image you pushed.
+If `~/demo-applications` or cosign is missing, run `bash setup.sh` again from your clone of this lab repository. That script clones the demo applications and installs cosign. A Lightwell rebuild and this signature are different statements. The `.rhlw` jar is the patched library. The cosign signature is your attestation of the image you pushed.
 ====
 
 Proceed to xref:conclusion.adoc[the conclusion], or return to xref:module-03-security-and-sovereignty.adoc#supplementary-modules[the optional regional policies] in Module 3.

@@ -335,9 +335,83 @@
     return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
+  // ── Theme Run button → Wetty ──────────────────────────────────────────────
+  // The showroom theme adds Copy and Run to role=execute blocks. Its Run
+  // handler types into whichever tab is active, which is the console, so the
+  // command never reaches the bastion. This sends the block to the Wetty
+  // terminal and selects that tab. Copy is unchanged.
+
+  function initThemeRun() {
+    document.querySelectorAll('.paste-button').forEach(function (btn) {
+      if (btn.dataset.wettyRunBound) return;
+      btn.dataset.wettyRunBound = 'true';
+      btn.addEventListener('click', onThemeRunClick, true);
+    });
+  }
+
+  function onThemeRunClick(event) {
+    var btn = event.currentTarget;
+    if (btn.querySelector('.paste-label')) return;
+    var listing = btn.closest('.listingblock') || btn.parentElement;
+    var code = listing && listing.querySelector('pre code');
+    if (!code) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (btn.classList.contains('clicked')) return;
+    var text = code.innerText.replace(/ +$/gm, '').replace(/\s+$/, '');
+    if (runInWetty(text)) {
+      btn.classList.remove('error');
+      btn.classList.add('clicked');
+      setTimeout(function () { btn.classList.remove('clicked'); }, 1500);
+    } else {
+      var toast = btn.querySelector('.paste-toast');
+      if (toast) toast.textContent = 'Not executed!';
+      btn.classList.add('clicked', 'error');
+      setTimeout(function () {
+        btn.classList.remove('clicked', 'error');
+        if (toast) toast.textContent = 'Executed!';
+      }, 1500);
+    }
+  }
+
+  function runInWetty(text) {
+    var parentDoc;
+    try {
+      parentDoc = window.parent.document;
+    } catch (e) {
+      return false;
+    }
+    var iframe = null;
+    var frames = parentDoc.querySelectorAll('iframe');
+    for (var i = 0; i < frames.length; i++) {
+      var src = frames[i].src || '';
+      if (src.indexOf('/wetty') !== -1) {
+        iframe = frames[i];
+        break;
+      }
+    }
+    if (!iframe || !iframe.contentWindow || !iframe.contentWindow.wetty_term) return false;
+    var lines = text.split('\n');
+    var payload = '';
+    for (var j = 0; j < lines.length; j++) {
+      if (!lines[j]) continue;
+      payload += lines[j] + '\r';
+    }
+    if (!payload) return false;
+    iframe.contentWindow.wetty_term.input(payload, true);
+    var tabs = parentDoc.querySelectorAll('button');
+    for (var k = 0; k < tabs.length; k++) {
+      if ((tabs[k].textContent || '').replace(/\s+/g, ' ').trim() === 'Terminal') {
+        tabs[k].click();
+        break;
+      }
+    }
+    return true;
+  }
+
   // ── Boot ──────────────────────────────────────────────────────────────────
 
-  function init() { initSendTo(); initSolve(); initValidate(); }
+  function init() { initSendTo(); initThemeRun(); initSolve(); initValidate(); }
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
