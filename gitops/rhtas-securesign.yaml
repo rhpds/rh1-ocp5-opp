@@ -1,80 +1,97 @@
 # Name is "securesign" so a later learner setup.sh sees it and does not create a second stack.
 # SUB_DOMAIN is injected by the kustomize-envvar plugin from the cluster ingress domain.
-apiVersion: rhtas.redhat.com/v1alpha1
+#
+# stable-v1.5 stores this CR as rhtas.redhat.com/v1. Applying v1alpha1 makes Argo CD
+# compare Git with the converted object, which stays OutOfSync after a successful sync.
+# The fields below are the v1 spec plus the admission defaults from operator 1.5
+# (sibling refs, CTlog log, Rekor attestations, and the backfill schedule). Declaring
+# them here keeps opp-config Synced. The finalizer is the one the controller adds.
+apiVersion: rhtas.redhat.com/v1
 kind: Securesign
 metadata:
   name: securesign
   namespace: trusted-artifact-signer
+  finalizers:
+  - tas.rhtas.redhat.com
   annotations:
     argocd.argoproj.io/sync-wave: "2"
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
   fulcio:
-    certificate:
-      commonName: fulcio.hostname
-      organizationEmail: admin@demo.redhat.com
-      organizationName: Red Hat
     config:
-      OIDCIssuers:
-      - ClientID: trusted-artifact-signer
-        Issuer: https://sso.${SUB_DOMAIN}/realms/keycloak
-        IssuerURL: https://sso.${SUB_DOMAIN}/realms/keycloak
-        Type: email
+      oidcIssuers:
+      - clientID: trusted-artifact-signer
+        issuer: https://sso.${SUB_DOMAIN}/realms/keycloak
+        issuerURL: https://sso.${SUB_DOMAIN}/realms/keycloak
+        type: email
     ctlog:
-      port: 80
-      prefix: trusted-artifact-signer
-    externalAccess:
+      ref:
+        name: securesign
+        namespace: trusted-artifact-signer
+    ingress:
       enabled: true
-    monitoring:
-      enabled: false
-  rekor:
-    externalAccess:
-      enabled: true
-    monitoring:
-      enabled: false
-    pvc:
-      accessModes:
-      - ReadWriteOnce
-      retain: true
-      size: 5Gi
-    rekorSearchUI:
-      enabled: true
-    sharding: []
     signer:
-      kms: secret
-    trillian:
-      port: 8091
-    backFillRedis:
+      certificateChain:
+        commonName: fulcio.hostname
+        organizationEmail: admin@demo.redhat.com
+        organizationName: Red Hat
+  rekor:
+    attestations:
       enabled: true
-      schedule: 0 0 * * *
-  trillian:
-    database:
-      create: true
+      maxSize: 100Ki
       pvc:
         accessModes:
         - ReadWriteOnce
         retain: true
         size: 5Gi
-      tls: {}
-    monitoring:
-      enabled: false
-  ctlog:
-    monitoring:
-      enabled: false
-    trillian:
-      port: 8091
-  tuf:
-    externalAccess:
+      url: file:///var/run/attestations?no_tmp_dir=true
+    backFillRedis:
       enabled: true
-    keys:
-    - name: rekor.pub
-    - name: ctfe.pub
-    - name: fulcio_v1.crt.pem
-    port: 80
-    pvc:
-      accessModes:
-      - ReadWriteOnce
-      retain: true
-      size: 100Mi
-    rootKeySecretRef:
-      name: tuf-root-keys
+      schedule: "0 0 * * *"
+    ingress:
+      enabled: true
+    trillian:
+      ref:
+        name: securesign
+        namespace: trusted-artifact-signer
+  tuf:
+    ctlog:
+    - ref:
+        name: securesign
+        namespace: trusted-artifact-signer
+    fulcio:
+    - ref:
+        name: securesign
+        namespace: trusted-artifact-signer
+    ingress:
+      enabled: true
+    rekor:
+    - ref:
+        name: securesign
+        namespace: trusted-artifact-signer
+  ctlog:
+    fulcio:
+      ref:
+        name: securesign
+        namespace: trusted-artifact-signer
+    ingress:
+      enabled: false
+    logs:
+    - active: true
+      prefix: trusted-artifact-signer
+      signer:
+        type: file
+    maxCertChainSize: 153600
+    monitoring:
+      metrics:
+        enabled: true
+      serviceMonitor:
+        enabled: false
+      tlog:
+        enabled: false
+        interval: 10m0s
+    replicas: 1
+    trillian:
+      ref:
+        name: securesign
+        namespace: trusted-artifact-signer
