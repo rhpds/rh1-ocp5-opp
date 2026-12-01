@@ -49,10 +49,9 @@ This lab has two OpenShift clusters pre-configured. One cluster called *local-cl
 
 The environment has also already been pre-configured for you with the following applications already deployed:
 
-* On the right there are four tabs:
+* On the right there are three tabs:
 ** *OpenShift Console*: this is where you will spend the majority of the time configuring the various environments and applications. OpenShift Lightspeed is the chat icon in this console.
 ** *Advanced Cluster Security*: the console for OpenShiftsecurity related activities.
-** *Quay*: the console for image registry and artifacts
 ** *Terminal*: command line access to the OpenShift environment. You will run commands in this tab to deploy a few initial settings and interact with the applications.
 
 === Prepare the lab environment
@@ -105,17 +104,24 @@ Administrator login credentials:
 | *RHACS Console Password:* | {acs_portal_password}
 |===
 
-=== Red Hat Quay Console Access
+=== Red Hat Quay
 
-Your Red Hat Quay Console is also available in the right panel. In case you want to open it in another window it is here: {quay_console_url}[window=blank]
-
-Administrator login credentials:
+Quay is the image registry for this lab. Use it from the *Terminal* tab with `podman` and the Quay API.
 
 [cols="1,1"]
 |===
-| *Red Hat Quay Console Username:* | {quay_admin_username}
-| *Red Hat Quay Console Password:* | {quay_admin_password}
+| *Username:* | {quay_admin_username}
+| *Password:* | {quay_admin_password}
 |===
+
+. In the *Terminal* tab, confirm the API and log `podman` in:
++
+[source,sh,subs="attributes",role=execute]
+----
+QUAY_HOST=$(oc get route quay-quay -n quay -o jsonpath='{.spec.host}')
+curl -sk -u {quay_admin_username}:{quay_admin_password} "https://${QUAY_HOST}/api/v1/user/"
+podman login "https://${QUAY_HOST}" -u {quay_admin_username} -p {quay_admin_password} --tls-verify=false
+----
 
 [[whats-next]]
 == What's Next
