@@ -1,8 +1,11 @@
 # The opp-config Application renders this with the kustomize-envvar plugin.
 # ${VM_USER}, ${VM_PASSWORD}, ${SATELLITE_URL}, ${SATELLITE_ORG}, and
 # ${SATELLITE_ACTIVATIONKEY} come from that plugin's environment.
-# No virtual machine is created. Attendees create their own and can attach
-# this Secret with cloudInitNoCloud.secretRef in this namespace.
+# No virtual machine is created. The Red Hat Enterprise Linux 10 template
+# references this Secret with cloudInitNoCloud.secretRef. Create that
+# virtual machine in this namespace so the guest can read the Secret.
+# First boot registers with Satellite, starts the RHACS 5.0 roxagent, then
+# updates packages. roxagent serve is the VSOCK listener Sensor pulls from.
 ---
 apiVersion: v1
 kind: Namespace
@@ -33,21 +36,25 @@ stringData:
         sudo: ALL=(ALL) NOPASSWD:ALL
         lock_passwd: false
         shell: /bin/bash
-        plain_text_passwd: ${VM_PASSWORD}
+        plain_text_passwd: "${VM_PASSWORD}"
     chpasswd:
       expire: false
     ssh_pwauth: true
     runcmd:
-      - curl -k -o /tmp/katello-ca-consumer-latest.noarch.rpm https://${SATELLITE_URL}/pub/katello-ca-consumer-latest.noarch.rpm
-      - rpm -Uvh /tmp/katello-ca-consumer-latest.noarch.rpm
       - |
-        subscription-manager register \
-          --activationkey="${SATELLITE_ACTIVATIONKEY}" \
-          --org="${SATELLITE_ORG}" \
-          --force
-      - subscription-manager release --set=10
-      - |
-        subscription-manager repos \
-          --enable=rhel-10-for-x86_64-baseos-rpms \
-          --enable=rhel-10-for-x86_64-appstream-rpms
-      - echo "Setup complete"
+        set -euxo pipefail
+        curl -kfsS -o /tmp/katello-ca-consumer-latest.noarch.rpm "https://${SATELLITE_URL}/pub/katello-ca-consumer-latest.noarch.rpm"
+        rpm -Uvh /tmp/katello-ca-consumer-latest.noarch.rpm || true
+        subscription-manager register --activationkey="${SATELLITE_ACTIVATIONKEY}" --org="${SATELLITE_ORG}" --name=rhel10-lab-vm --force
+        subscription-manager release --set=10 || true
+        subscription-manager repos --enable=rhel-10-for-x86_64-baseos-rpms --enable=rhel-10-for-x86_64-appstream-rpms || true
+        dnf makecache -y || true
+        curl -fL --retry 5 --retry-delay 2 -o /usr/local/bin/roxagent https://mirror.openshift.com/pub/rhacs/assets/5.0.0/bin/linux/roxagent
+        chmod 0755 /usr/local/bin/roxagent
+        restorecon -v /usr/local/bin/roxagent || true
+        printf '%s\n' '[Unit]' 'Description=RHACS 5.0 roxagent' 'After=network-online.target' '' '[Service]' 'ExecStart=/usr/local/bin/roxagent serve' 'Restart=on-failure' 'RestartSec=5' '' '[Install]' 'WantedBy=multi-user.target' > /etc/systemd/system/roxagent.service
+        systemctl daemon-reload
+        systemctl enable --now roxagent.service
+        dnf update -y || true
+        systemctl restart roxagent.service || true
+        echo "Setup complete"

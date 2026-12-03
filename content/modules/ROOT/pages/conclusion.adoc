@@ -13,7 +13,7 @@ Throughout this lab, you:
 
 * Placed an EMEA Hosted Control Plane with Red Hat Advanced Cluster Management (RHACM)
 * Created a RHEL virtual machine with OpenShift Lightspeed, or from a template when Lightspeed did not
-* Checked the cluster that hosts the virtual machine with the Compliance Operator and RHACS
+* Checked OpenShift Virtualization compliance for the cluster that hosts the virtual machine, using the Compliance Operator and RHACS
 * Reviewed virtual machine vulnerabilities in RHACS, or by asking OpenShift Lightspeed to query RHACS
 
 === AI Adoption

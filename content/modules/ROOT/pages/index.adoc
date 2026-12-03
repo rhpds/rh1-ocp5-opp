@@ -16,7 +16,7 @@ By the end of the lab, you'll have a practical blueprint for management and secu
 
 The modules follow that path. Through hands-on activities, you will:
 
-* Place a new cluster with Red Hat Advanced Cluster Management (RHACM), then create a virtual machine with OpenShift Lightspeed or from a template
+* Place a new cluster with Red Hat Advanced Cluster Management (RHACM), then create a virtual machine with OpenShift Lightspeed and apply the Red Hat Enterprise Linux 10 template so RHACS can scan the guest
 * Investigate application issues with agentic troubleshooting, then call cluster and security APIs through an MCP server and the MCP gateway
 * Write policy for the application already running on the two clusters, attest it, and rotate its TLS certificate
 * Use RHACS to scan for vulnerabilities, watch runtime behavior, and enforce guardrails that limit the attack surface
@@ -36,7 +36,7 @@ Before beginning this lab, you should have:
 
 This lab is organized into three modules, plus an optional extra:
 
-* xref:module-01-virtualization.adoc[Module 1: Virtualization] - Create a virtual machine with OpenShift Lightspeed or from a template, then check compliance and vulnerabilities in RHACS
+* xref:module-01-virtualization.adoc[Module 1: Virtualization] - Create a virtual machine with OpenShift Lightspeed, apply the Red Hat Enterprise Linux 10 template, then check compliance and vulnerabilities in RHACS
 * xref:module-02-ai-adoption.adoc[Module 2: AI Adoption] - Agentic troubleshooting, MCP server, and MCP gateway
 * xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty] - Policy, workload identity, and certificate rotation for the application that is already running
 * xref:module-04-extra.adoc[Extra Work - Trusted Software Supply Chain] - Lightwell and the trusted software supply chain, about 30 minutes

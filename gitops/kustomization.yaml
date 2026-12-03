@@ -9,3 +9,4 @@ resources:
 - ztwim-subscription.yaml
 - ztwim-spire.yaml
 - rhel-webserver.yaml
+- rhel10-server-template.yaml

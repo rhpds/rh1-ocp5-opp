@@ -1,0 +1,91 @@
+# Recovery manifest for the Module 1 Red Hat Enterprise Linux 10 guest.
+# opp-config does not apply this file. Use it from the lab terminal when the
+# template wizard does not leave rhel10-lab-vm Running in rhel-webserver.
+#
+# Secret rhel-webserver-cloudinit is already in this project. First boot
+# registers with Red Hat, starts the RHACS 5.0 roxagent, and updates packages.
+# autoattachVSOCK lets that agent report the package inventory to RHACS.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: rhel10-lab-vm
+  namespace: rhel-webserver
+  labels:
+    app: rhel10-lab-vm
+    kubevirt.io/dynamic-credentials-support: "true"
+    vm.kubevirt.io/template: rhel10-server-medium
+    vm.kubevirt.io/template.revision: "1"
+spec:
+  dataVolumeTemplates:
+  - apiVersion: cdi.kubevirt.io/v1beta1
+    kind: DataVolume
+    metadata:
+      name: rhel10-lab-vm
+    spec:
+      sourceRef:
+        kind: DataSource
+        name: rhel10
+        namespace: openshift-virtualization-os-images
+      storage:
+        resources:
+          requests:
+            storage: 30Gi
+  runStrategy: Always
+  template:
+    metadata:
+      annotations:
+        vm.kubevirt.io/flavor: medium
+        vm.kubevirt.io/os: rhel10
+        vm.kubevirt.io/workload: server
+      labels:
+        kubevirt.io/domain: rhel10-lab-vm
+        kubevirt.io/size: medium
+    spec:
+      architecture: amd64
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - preference:
+              matchExpressions:
+              - key: node-role.kubernetes.io/worker
+                operator: Exists
+            weight: 100
+      domain:
+        cpu:
+          cores: 2
+          sockets: 1
+          threads: 1
+        devices:
+          autoattachVSOCK: true
+          disks:
+          - disk:
+              bus: virtio
+            name: rootdisk
+          - disk:
+              bus: virtio
+            name: cloudinitdisk
+          interfaces:
+          - masquerade: {}
+            model: virtio
+            name: default
+          rng: {}
+        features:
+          smm:
+            enabled: true
+        firmware:
+          bootloader:
+            efi: {}
+        memory:
+          guest: 4Gi
+      networks:
+      - name: default
+        pod: {}
+      terminationGracePeriodSeconds: 180
+      volumes:
+      - dataVolume:
+          name: rhel10-lab-vm
+        name: rootdisk
+      - cloudInitNoCloud:
+          secretRef:
+            name: rhel-webserver-cloudinit
+        name: cloudinitdisk
