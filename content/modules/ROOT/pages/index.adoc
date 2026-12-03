@@ -119,6 +119,7 @@ Quay is the image registry for this lab. Use it from the *Terminal* tab with `po
 [source,sh,subs="attributes",role=execute]
 ----
 QUAY_HOST=$(oc get route quay-quay -n quay -o jsonpath='{.spec.host}')
+echo "$QUAY_HOST"
 curl -sk -u {quay_admin_username}:{quay_admin_password} "https://${QUAY_HOST}/api/v1/user/"
 podman login "https://${QUAY_HOST}" -u {quay_admin_username} -p {quay_admin_password} --tls-verify=false
 ----

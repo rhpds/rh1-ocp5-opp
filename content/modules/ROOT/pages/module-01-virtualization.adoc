@@ -1,6 +1,7 @@
 [[virtualization]]
 
 = Virtualization
+:page-toclevels: 1
 
 Most enterprise workloads still run as virtual machines. OpenShift Virtualization runs those machines on the same platform as containers, so modernization is a step you take one application at a time. The guest stays the one you already trust. Placement, policy, and security move onto the fleet you are already operating, which is the work in this module.
 
