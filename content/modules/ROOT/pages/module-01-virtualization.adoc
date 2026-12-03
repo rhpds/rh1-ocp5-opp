@@ -9,19 +9,20 @@ The savings come from the second stack you no longer have to keep. A dedicated h
 
 == In this module
 
-In this module you place a cluster, then create one virtual machine workload. Ask Red Hat OpenShift Lightspeed to create it. If Lightspeed does not leave a running machine, create the same machine from a template. Then confirm the cluster that hosts the virtual machine is compliant in Red Hat Advanced Cluster Security (RHACS), using results collected by the Compliance Operator, and review the vulnerabilities RHACS reports for that virtual machine. Application placement and image signing stay in Module 3.
+In this module you place a cluster, then create one virtual machine workload. Ask Red Hat OpenShift Lightspeed (Lightspeed) to create it. If Lightspeed does not leave a running machine, create the same machine from a template. Then confirm the cluster that hosts the virtual machine is compliant in Red Hat Advanced Cluster Security (RHACS), using results collected by the Compliance Operator, and review the vulnerabilities RHACS reports for that virtual machine. Application placement and image signing stay in Module 3.
 
 == Multi-environment Workload Creation, Management, and Observability
 
-Virtual machines, containers, and AI workloads belong on the clusters you choose, not on whichever cluster is closest.
+It should be straightforward to create and manage virtual machines, containers, and AI workloads where and how you want.
 
-RHACM lets you see those workloads from one console and manage them from one place. WIth OpenShift Lightspeed, you can create and manage the virtual machine workload with a command in the OpenShift console.
+Red Hat Advanced Cluster Management for Kubernetes (RHACM) lets you see those workloads from one console and manage them from one place. With Lightspeed, you can create and manage the virtual machine workload with a command in the OpenShift console.
 
+[discrete]
 === Create the VM workload with OpenShift Lightspeed
 
 .Procedure
-. In the OpenShift console, open *Virtualization*. If the console asks which cluster, stay on *local-cluster*.
-. Open *OpenShift Lightspeed* from the console masthead.
+. In the OpenShift console, from the top-left dropdown menu, open *Fleet Virtualization*.
+. Open *OpenShift Lightspeed* from the console masthead on the bottom right side of the screen.
 . Paste this prompt:
 +
 [source,role="execute"]
@@ -32,6 +33,7 @@ Create a virtual machine named rhel9-lab-vm from the Red Hat Enterprise Linux 9 
 . Read the reply before you approve anything. Accept the change only when the manifest is a `VirtualMachine` named `rhel9-lab-vm` and the boot source is the Red Hat Enterprise Linux 9 template.
 . If Lightspeed shows an *Apply* or *Create* action, approve it. Wait until the virtual machine status is *Running*. This can take a few minutes.
 
+[discrete]
 === Verify
 
 [source,role="execute"]
@@ -50,6 +52,7 @@ NAMESPACE        NAME             AGE   STATUS    READY
 
 If `rhel9-lab-vm` is missing, or Lightspeed only described the steps, create it from the template.
 
+[discrete]
 === Create the same workload from a template
 
 Use this path when OpenShift Lightspeed did not create a running `rhel9-lab-vm`. If that virtual machine is already Running, skip this procedure.
@@ -80,6 +83,7 @@ rhel9-lab-vm
 +
 image::12-vm-finish.png[Virtual machine console after creation,link=self,window=blank,width=100%]
 
+[discrete]
 === Verify
 
 [source,role="execute"]
@@ -150,6 +154,7 @@ Compliance scan for the cluster that hosts the virtual machine
 If *Create scan schedule* is unavailable, open *Compliance* -> *OpenShift Coverage* and review the latest result for *production*. Those results still come from the Compliance Operator through RHACS. Continue with that view.
 ====
 
+[discrete]
 === Verify
 
 * A compliance result exists for the hub cluster that runs `rhel9-lab-vm`
@@ -162,6 +167,7 @@ If *Create scan schedule* is unavailable, open *Compliance* -> *OpenShift Covera
 
 RHACS indexes packages inside a Red Hat Enterprise Linux virtual machine when the guest reports them. This lab already enables virtual machine scanning. Read the results in the RHACS console, then ask OpenShift Lightspeed for the same findings.
 
+[discrete]
 === Review vulnerabilities in RHACS
 
 .Procedure
@@ -171,6 +177,7 @@ RHACS indexes packages inside a Red Hat Enterprise Linux virtual machine when th
 . If that column is still empty, the guest has not reported yet. Note that, and continue. Do not power the virtual machine off.
 . Open the virtual machine and review the findings. For one vulnerability, note the severity, the affected package, and any fix version. When no packages are indexed yet, record that the guest has not been scanned.
 
+[discrete]
 === Ask OpenShift Lightspeed to query RHACS
 
 .Procedure
@@ -189,6 +196,7 @@ Query Red Hat Advanced Cluster Security for vulnerabilities in the virtual machi
 If Lightspeed cannot reach RHACS, keep the console results from the previous procedure. Either path is the vulnerability review for this workload.
 ====
 
+[discrete]
 === Verify
 
 * You opened a virtual machine on *Vulnerability Management* -> *Results* -> *Virtual Machines*
