@@ -1,0 +1,17 @@
+---
+- name: "Quay | Get quay-quay route"
+  kubernetes.core.k8s_info:
+    api_version: route.openshift.io/v1
+    kind: Route
+    name: quay-quay
+    namespace: quay
+  register: hc_quay_route
+  ignore_errors: true
+
+- name: "Quay | Record failure if the Quay route is missing"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['quay: route quay-quay missing in namespace quay'] }}"
+  when: >-
+    hc_quay_route is failed or
+    hc_quay_route.resources | default([]) | length == 0 or
+    hc_quay_route.resources[0].spec.host | default('') | length == 0

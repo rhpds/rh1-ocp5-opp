@@ -1,0 +1,97 @@
+---
+# Hub policy for the QA namespace. qa_policy_action is inform or enforce.
+# Placement is local-cluster only, so aws-us is not modified.
+
+- name: "Security | Apply QA policy ({{ qa_policy_action }})"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: policy.open-cluster-management.io/v1
+      kind: Policy
+      metadata:
+        name: qa-e2e-patient-portal
+        namespace: policies
+      spec:
+        remediationAction: "{{ qa_policy_action }}"
+        disabled: false
+        policy-templates:
+          - objectDefinition:
+              apiVersion: policy.open-cluster-management.io/v1
+              kind: ConfigurationPolicy
+              metadata:
+                name: qa-e2e-patient-portal-namespace
+              spec:
+                remediationAction: "{{ qa_policy_action }}"
+                severity: low
+                object-templates:
+                  - complianceType: musthave
+                    objectDefinition:
+                      apiVersion: v1
+                      kind: Namespace
+                      metadata:
+                        name: qa-e2e-patient-portal
+                        labels:
+                          app: qa-e2e-patient-portal
+          - objectDefinition:
+              apiVersion: policy.open-cluster-management.io/v1
+              kind: ConfigurationPolicy
+              metadata:
+                name: qa-e2e-patient-portal-ingress
+              spec:
+                remediationAction: "{{ qa_policy_action }}"
+                severity: low
+                object-templates:
+                  - complianceType: musthave
+                    objectDefinition:
+                      apiVersion: networking.k8s.io/v1
+                      kind: NetworkPolicy
+                      metadata:
+                        name: qa-e2e-patient-portal-frontend
+                        namespace: qa-e2e-patient-portal
+                      spec:
+                        podSelector:
+                          matchLabels:
+                            app: frontend
+                        policyTypes:
+                          - Ingress
+                        ingress:
+                          - ports:
+                              - protocol: TCP
+                                port: 8080
+
+- name: "Security | Apply QA placement"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: cluster.open-cluster-management.io/v1beta1
+      kind: Placement
+      metadata:
+        name: qa-e2e-placement-patient-portal
+        namespace: policies
+      spec:
+        predicates:
+          - requiredClusterSelector:
+              labelSelector:
+                matchExpressions:
+                  - key: name
+                    operator: In
+                    values:
+                      - local-cluster
+
+- name: "Security | Apply QA placement binding"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: policy.open-cluster-management.io/v1
+      kind: PlacementBinding
+      metadata:
+        name: qa-e2e-binding-patient-portal
+        namespace: policies
+      placementRef:
+        name: qa-e2e-placement-patient-portal
+        kind: Placement
+        apiGroup: cluster.open-cluster-management.io
+      subjects:
+        - name: qa-e2e-patient-portal
+          kind: Policy
+          apiGroup: policy.open-cluster-management.io

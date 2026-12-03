@@ -1,0 +1,26 @@
+---
+# Fulcio, Rekor, and TUF must be serving before the optional signing exercise.
+
+- name: "TAS | Get signer services"
+  kubernetes.core.k8s_info:
+    api_version: rhtas.redhat.com/v1
+    kind: "{{ item }}"
+    name: securesign
+    namespace: trusted-artifact-signer
+  loop:
+    - Fulcio
+    - Rekor
+    - Tuf
+  register: hc_tas_services
+  ignore_errors: true
+
+- name: "TAS | Record failure if a signer service has no status URL"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['tas: ' + item.item + '/securesign has no status.url in trusted-artifact-signer'] }}"
+  loop: "{{ hc_tas_services.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('service') }}"
+  when: >-
+    item is failed or
+    item.resources | default([]) | length == 0 or
+    item.resources[0].status.url | default('') | length == 0

@@ -1,0 +1,449 @@
+---
+# Module 3 mechanisms, isolated from patient-portal.
+# Nothing here is named patient-portal, frontend-patient-route, or
+# policy-patient-portal. The behavior policy matches only qa-e2e-patient-portal,
+# so it cannot kill the student frontend. The RHACM policy targets local-cluster only.
+
+- name: "Security | Exercise attestation, TLS, behavior, and cluster policy"
+  block:
+    - name: "Security | Remove leftovers from a previous run"
+      ansible.builtin.include_tasks: security_cleanup.yml
+
+    - name: "Security | Create qa-e2e-patient-portal"
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: qa-e2e-patient-portal
+            labels:
+              app: qa-e2e-patient-portal
+
+    - name: "Security | Create the QA frontend"
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: qa-e2e-frontend
+            namespace: qa-e2e-patient-portal
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: frontend
+            template:
+              metadata:
+                labels:
+                  app: frontend
+              spec:
+                securityContext:
+                  runAsNonRoot: true
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                  - name: frontend
+                    image: docker.io/library/alpine:3.21
+                    imagePullPolicy: IfNotPresent
+                    command: ["sleep", "infinity"]
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      capabilities:
+                        drop: ["ALL"]
+                      runAsNonRoot: true
+                      seccompProfile:
+                        type: RuntimeDefault
+
+    - name: "Security | Create the QA service"
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: qa-e2e-frontend
+            namespace: qa-e2e-patient-portal
+            annotations:
+              service.beta.openshift.io/serving-cert-secret-name: qa-e2e-frontend-serving-cert
+          spec:
+            selector:
+              app: frontend
+            ports:
+              - name: http
+                port: 8080
+                targetPort: 8080
+
+    - name: "Security | Create the QA route without TLS"
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: route.openshift.io/v1
+          kind: Route
+          metadata:
+            name: qa-e2e-frontend
+            namespace: qa-e2e-patient-portal
+          spec:
+            to:
+              kind: Service
+              name: qa-e2e-frontend
+            port:
+              targetPort: http
+
+    - name: "Security | Wait until the QA frontend is ready"
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        name: qa-e2e-frontend
+        namespace: qa-e2e-patient-portal
+      register: e2e_security_deploy
+      until: >-
+        e2e_security_deploy is succeeded and
+        e2e_security_deploy.resources | default([]) | length == 1 and
+        (e2e_security_deploy.resources[0].status.readyReplicas | default(0) | int) >= 1
+      retries: "{{ qa_readiness_retries }}"
+      delay: "{{ qa_poll_delay }}"
+
+    - name: "Security | Set the SPIFFE ID template"
+      ansible.builtin.set_fact:
+        qa_spiffe_template: "spiffe://{{ '{{ .TrustDomain }}' }}/ns/{{ '{{ .PodMeta.Namespace }}' }}/sa/{{ '{{ .PodSpec.ServiceAccountName }}' }}"
+
+    - name: "Security | Register the QA frontend with SPIRE"
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: spire.spiffe.io/v1alpha1
+          kind: ClusterSPIFFEID
+          metadata:
+            name: qa-e2e-patient-portal-frontend
+          spec:
+            className: zero-trust-workload-identity-manager-spire
+            ttl: 1h
+            dnsNameTemplates:
+              - qa-e2e-frontend.qa-e2e-patient-portal.svc
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: qa-e2e-patient-portal
+            podSelector:
+              matchLabels:
+                app: frontend
+            spiffeIDTemplate: "{{ qa_spiffe_template }}"
+
+    - name: "Security | Get the SPIRE server pod"
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: zero-trust-workload-identity-manager
+        label_selectors:
+          - app.kubernetes.io/name=spire-server
+      register: e2e_security_spire
+      until: >-
+        e2e_security_spire is succeeded and
+        e2e_security_spire.resources | default([])
+        | selectattr('status.phase', 'equalto', 'Running')
+        | list | length > 0
+      retries: "{{ qa_api_retries }}"
+      delay: "{{ qa_poll_delay }}"
+
+    - name: "Security | Show attested node agents"
+      ansible.builtin.command:
+        argv:
+          - oc
+          - exec
+          - -n
+          - zero-trust-workload-identity-manager
+          - -c
+          - spire-server
+          - "{{ e2e_security_spire.resources | selectattr('status.phase', 'equalto', 'Running') | map(attribute='metadata.name') | first }}"
+          - --
+          - /opt/spire/bin/spire-server
+          - agent
+          - show
+          - -socketPath
+          - /tmp/spire-server/private/api.sock
+      register: e2e_security_agents
+      changed_when: false
+      failed_when: >-
+        e2e_security_agents.rc != 0 or
+        'k8s_psat' not in e2e_security_agents.stdout
+
+    - name: "Security | Read the QA route before TLS"
+      kubernetes.core.k8s_info:
+        api_version: route.openshift.io/v1
+        kind: Route
+        name: qa-e2e-frontend
+        namespace: qa-e2e-patient-portal
+      register: e2e_security_route
+
+    - name: "Security | Require the route to start without TLS termination"
+      ansible.builtin.assert:
+        that:
+          - (e2e_security_route.resources[0].spec.tls | default({})).get('termination', '') == ''
+        fail_msg: "QA route already had TLS termination before the test patched it."
+
+    - name: "Security | Wait for the service CA certificate"
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Secret
+        name: qa-e2e-frontend-serving-cert
+        namespace: qa-e2e-patient-portal
+      register: e2e_security_cert
+      until: >-
+        e2e_security_cert is succeeded and
+        e2e_security_cert.resources | default([]) | length == 1 and
+        e2e_security_cert.resources[0].data['tls.crt'] | default('') | length > 0
+      retries: "{{ qa_readiness_retries }}"
+      delay: "{{ qa_poll_delay }}"
+
+    - name: "Security | Read the first certificate serial"
+      ansible.builtin.shell: >-
+        oc get secret qa-e2e-frontend-serving-cert -n qa-e2e-patient-portal
+        -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -serial
+      register: e2e_security_serial_first
+      changed_when: false
+
+    - name: "Security | Require edge TLS and redirect HTTP"
+      kubernetes.core.k8s:
+        state: patched
+        merge_type: merge
+        api_version: route.openshift.io/v1
+        kind: Route
+        name: qa-e2e-frontend
+        namespace: qa-e2e-patient-portal
+        definition:
+          spec:
+            tls:
+              termination: edge
+              insecureEdgeTerminationPolicy: Redirect
+
+    - name: "Security | Read the patched route"
+      kubernetes.core.k8s_info:
+        api_version: route.openshift.io/v1
+        kind: Route
+        name: qa-e2e-frontend
+        namespace: qa-e2e-patient-portal
+      register: e2e_security_route_tls
+
+    - name: "Security | Require edge termination and Redirect"
+      ansible.builtin.assert:
+        that:
+          - e2e_security_route_tls.resources[0].spec.tls.termination == 'edge'
+          - e2e_security_route_tls.resources[0].spec.tls.insecureEdgeTerminationPolicy == 'Redirect'
+
+    - name: "Security | HTTP on the route redirects"
+      ansible.builtin.uri:
+        url: "http://{{ e2e_security_route_tls.resources[0].spec.host }}"
+        method: GET
+        follow_redirects: none
+        status_code: [301, 302, 303, 307, 308]
+        timeout: 20
+
+    - name: "Security | HTTPS on the route answers"
+      ansible.builtin.uri:
+        url: "https://{{ e2e_security_route_tls.resources[0].spec.host }}"
+        method: GET
+        validate_certs: false
+        follow_redirects: none
+        status_code: [200, 301, 302, 303, 307, 308, 400, 401, 403, 404, 500, 502, 503]
+        timeout: 20
+
+    - name: "Security | Delete the serving certificate to rotate it"
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Secret
+        name: qa-e2e-frontend-serving-cert
+        namespace: qa-e2e-patient-portal
+
+    - name: "Security | Wait for a new certificate serial"
+      ansible.builtin.shell: >-
+        oc get secret qa-e2e-frontend-serving-cert -n qa-e2e-patient-portal
+        -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -serial
+      register: e2e_security_serial_second
+      changed_when: false
+      retries: "{{ qa_readiness_retries }}"
+      delay: "{{ qa_poll_delay }}"
+      until: >-
+        e2e_security_serial_second.rc == 0 and
+        e2e_security_serial_second.stdout | trim | length > 0 and
+        e2e_security_serial_second.stdout | trim != e2e_security_serial_first.stdout | trim
+
+    - name: "Security | Apply the QA behavior policy"
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: config.stackrox.io/v1alpha1
+          kind: SecurityPolicy
+          metadata:
+            name: qa-e2e-alpine-linux-package-manager
+            namespace: stackrox
+          spec:
+            policyName: QA E2E Alpine Linux Package Manager Execution
+            description: Alert when apk runs in the QA namespace. This policy does not match patient-portal.
+            rationale: Package managers at runtime mean new software may be introduced into a running container.
+            remediation: Do not run package managers in the application container.
+            categories:
+              - Anomalous Activity
+              - Package Management
+            lifecycleStages:
+              - RUNTIME
+            eventSource: DEPLOYMENT_EVENT
+            severity: LOW_SEVERITY
+            enforcementActions:
+              - FAIL_KUBE_REQUEST_ENFORCEMENT
+              - KILL_POD_ENFORCEMENT
+            policySections:
+              - policyGroups:
+                  - fieldName: Namespace
+                    booleanOperator: OR
+                    values:
+                      - value: qa-e2e-patient-portal
+                  - fieldName: Process Name
+                    booleanOperator: OR
+                    values:
+                      - value: apk
+            criteriaLocked: false
+            mitreVectorsLocked: false
+            isDefault: false
+
+    - name: "Security | Read the behavior policy"
+      kubernetes.core.k8s_info:
+        api_version: config.stackrox.io/v1alpha1
+        kind: SecurityPolicy
+        name: qa-e2e-alpine-linux-package-manager
+        namespace: stackrox
+      register: e2e_security_behavior
+      retries: "{{ qa_api_retries }}"
+      delay: "{{ qa_poll_delay }}"
+      until: >-
+        e2e_security_behavior is succeeded and
+        e2e_security_behavior.resources | default([]) | length == 1
+
+    - name: "Security | Require runtime kill enforcement"
+      ansible.builtin.assert:
+        that:
+          - "'RUNTIME' in e2e_security_behavior.resources[0].spec.lifecycleStages"
+          - "'KILL_POD_ENFORCEMENT' in e2e_security_behavior.resources[0].spec.enforcementActions"
+          - >-
+            e2e_security_behavior.resources[0].spec.policySections[0].policyGroups
+            | selectattr('fieldName', 'equalto', 'Namespace')
+            | map(attribute='values') | flatten
+            | selectattr('value', 'equalto', 'qa-e2e-patient-portal')
+            | list | length == 1
+
+    - name: "Security | Find the QA frontend pod"
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: qa-e2e-patient-portal
+        label_selectors:
+          - app=frontend
+      register: e2e_security_pods
+
+    - name: "Security | Remember the pod that apk will run in"
+      ansible.builtin.set_fact:
+        e2e_security_pod_uid: "{{ e2e_security_pods.resources | selectattr('status.phase', 'equalto', 'Running') | map(attribute='metadata.uid') | first }}"
+        e2e_security_pod_name: "{{ e2e_security_pods.resources | selectattr('status.phase', 'equalto', 'Running') | map(attribute='metadata.name') | first }}"
+
+    - name: "Security | Run apk until RHACS kills the pod"
+      ansible.builtin.command:
+        argv:
+          - oc
+          - exec
+          - -n
+          - qa-e2e-patient-portal
+          - "{{ e2e_security_pod_name }}"
+          - --
+          - apk
+          - update
+      register: e2e_security_apk
+      changed_when: false
+      failed_when: false
+      retries: "{{ qa_enforcement_retries }}"
+      delay: "{{ qa_enforcement_delay }}"
+      until: e2e_security_apk.rc == 137
+
+    - name: "Security | Wait for a replacement frontend pod"
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: qa-e2e-patient-portal
+        label_selectors:
+          - app=frontend
+      register: e2e_security_pods_after
+      until: >-
+        e2e_security_pods_after is succeeded and
+        e2e_security_pods_after.resources | default([])
+        | selectattr('status.phase', 'equalto', 'Running')
+        | rejectattr('metadata.uid', 'equalto', e2e_security_pod_uid)
+        | list | length > 0
+      retries: "{{ qa_readiness_retries }}"
+      delay: "{{ qa_poll_delay }}"
+
+    - name: "Security | Require the policies namespace"
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Namespace
+        name: policies
+      register: e2e_security_policies_ns
+      failed_when: e2e_security_policies_ns.resources | default([]) | length == 0
+
+    - name: "Security | Apply the QA cluster policy in inform"
+      ansible.builtin.include_tasks: security_policy.yml
+      vars:
+        qa_policy_action: inform
+
+    - name: "Security | Wait until inform reports local-cluster NonCompliant"
+      kubernetes.core.k8s_info:
+        api_version: policy.open-cluster-management.io/v1
+        kind: Policy
+        name: qa-e2e-patient-portal
+        namespace: policies
+      register: e2e_security_policy_inform
+      until: >-
+        e2e_security_policy_inform is succeeded and
+        e2e_security_policy_inform.resources | default([]) | length == 1 and
+        e2e_security_policy_inform.resources[0].spec.remediationAction == 'inform' and
+        e2e_security_policy_inform.resources[0].status.status | default([])
+        | selectattr('clustername', 'equalto', 'local-cluster')
+        | selectattr('compliant', 'equalto', 'NonCompliant')
+        | list | length == 1
+      retries: "{{ qa_policy_retries }}"
+      delay: "{{ qa_policy_delay }}"
+
+    - name: "Security | Switch the QA cluster policy to enforce"
+      ansible.builtin.include_tasks: security_policy.yml
+      vars:
+        qa_policy_action: enforce
+
+    - name: "Security | Wait until local-cluster is Compliant"
+      kubernetes.core.k8s_info:
+        api_version: policy.open-cluster-management.io/v1
+        kind: Policy
+        name: qa-e2e-patient-portal
+        namespace: policies
+      register: e2e_security_policy_enforce
+      until: >-
+        e2e_security_policy_enforce is succeeded and
+        e2e_security_policy_enforce.resources | default([]) | length == 1 and
+        e2e_security_policy_enforce.resources[0].spec.remediationAction == 'enforce' and
+        e2e_security_policy_enforce.resources[0].status.status | default([])
+        | selectattr('clustername', 'equalto', 'local-cluster')
+        | selectattr('compliant', 'equalto', 'Compliant')
+        | list | length == 1
+      retries: "{{ qa_policy_retries }}"
+      delay: "{{ qa_policy_delay }}"
+
+    - name: "Security | Require the enforced NetworkPolicy"
+      kubernetes.core.k8s_info:
+        api_version: networking.k8s.io/v1
+        kind: NetworkPolicy
+        name: qa-e2e-patient-portal-frontend
+        namespace: qa-e2e-patient-portal
+      register: e2e_security_netpol
+      failed_when: e2e_security_netpol.resources | default([]) | length == 0
+
+  always:
+    - name: "Security | Clean up QA objects"
+      ansible.builtin.include_tasks: security_cleanup.yml

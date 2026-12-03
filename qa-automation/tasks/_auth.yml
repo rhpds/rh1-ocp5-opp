@@ -1,0 +1,41 @@
+---
+# Shared by healthcheck.yml and e2e.yml.
+#
+# CLI mode:
+#   ansible-playbook qa-automation/healthcheck.yml \
+#     -e ocp_api_url=https://api.cluster-xxx:6443 \
+#     -e ocp_admin_password=<password>
+# Ambient mode (active kubeconfig or the Showroom runtime-automation identity):
+#   ansible-playbook qa-automation/healthcheck.yml
+
+- name: "Auth | Determine mode"
+  ansible.builtin.set_fact:
+    _api_url: "{{ ocp_api_url | default(openshift_api_url | default('')) }}"
+    _use_sa_token: "{{ ocp_admin_password is not defined }}"
+
+- name: "Auth | Validate inputs for CLI login mode"
+  ansible.builtin.assert:
+    that:
+      - _api_url | length > 0
+    fail_msg: >-
+      CLI login mode needs -e ocp_api_url= (or openshift_api_url).
+      Omit ocp_admin_password to use the active kubeconfig instead.
+  when: not (_use_sa_token | bool)
+
+- name: "Auth | Login to OpenShift (CLI mode)"
+  ansible.builtin.command:
+    cmd: >-
+      oc login {{ _api_url }}
+      --username admin
+      --password {{ ocp_admin_password }}
+      --insecure-skip-tls-verify
+  changed_when: false
+  no_log: true
+  when: not (_use_sa_token | bool)
+
+- name: "Auth | Confirm an active kubeconfig (ambient mode)"
+  ansible.builtin.command: oc whoami
+  register: _auth_whoami
+  changed_when: false
+  failed_when: _auth_whoami.rc != 0
+  when: _use_sa_token | bool

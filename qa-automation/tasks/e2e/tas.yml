@@ -1,0 +1,24 @@
+---
+# Read-only. Signing needs a browser OIDC login, which this run does not do.
+
+- name: "TAS | Get signer services"
+  kubernetes.core.k8s_info:
+    api_version: rhtas.redhat.com/v1
+    kind: "{{ item }}"
+    name: securesign
+    namespace: trusted-artifact-signer
+  loop:
+    - Fulcio
+    - Rekor
+    - Tuf
+  register: e2e_tas_services
+
+- name: "TAS | Require a status URL on each signer service"
+  ansible.builtin.assert:
+    that:
+      - item.resources | default([]) | length == 1
+      - item.resources[0].status.url | default('') | length > 0
+    fail_msg: "{{ item.item }}/securesign has no status.url in trusted-artifact-signer"
+  loop: "{{ e2e_tas_services.results }}"
+  loop_control:
+    label: "{{ item.item }}"

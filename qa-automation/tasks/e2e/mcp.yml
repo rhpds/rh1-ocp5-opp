@@ -1,0 +1,120 @@
+---
+# Module 2 gateway. Uses the demo client printed in module-02-ai-adoption.adoc.
+# If no mcp-gateway (or mcp.) route exists, record that and continue.
+# Does not change RateLimitPolicy or Bookinfo.
+
+- name: "MCP | List routes"
+  kubernetes.core.k8s_info:
+    api_version: route.openshift.io/v1
+    kind: Route
+  register: e2e_mcp_routes
+
+- name: "MCP | Prefer an mcp-gateway route host"
+  ansible.builtin.set_fact:
+    e2e_mcp_hosts: >-
+      {{
+        e2e_mcp_routes.resources | default([])
+        | selectattr('spec.host', 'defined')
+        | map(attribute='spec.host')
+        | select('match', '^mcp-gateway\\.')
+        | list
+      }}
+
+- name: "MCP | Fall back to an mcp. route host"
+  ansible.builtin.set_fact:
+    e2e_mcp_hosts: >-
+      {{
+        e2e_mcp_routes.resources | default([])
+        | selectattr('spec.host', 'defined')
+        | map(attribute='spec.host')
+        | select('match', '^mcp\\.')
+        | list
+      }}
+  when: e2e_mcp_hosts | length == 0
+
+- name: "MCP | Note when the gateway route is absent"
+  ansible.builtin.set_fact:
+    qa_coverage_notes: >-
+      {{
+        qa_coverage_notes + [
+          'MCP gateway calls were skipped: no route host starting with mcp-gateway. or mcp. was found.'
+        ]
+      }}
+  when: e2e_mcp_hosts | length == 0
+
+- name: "MCP | Exercise the gateway when its route exists"
+  when: e2e_mcp_hosts | length > 0
+  block:
+    - name: "MCP | Read the cluster ingress domain"
+      kubernetes.core.k8s_info:
+        api_version: config.openshift.io/v1
+        kind: Ingress
+        name: cluster
+      register: e2e_mcp_ingress
+
+    - name: "MCP | Request demo tokens for user1 and user2"
+      ansible.builtin.uri:
+        url: "https://sso.{{ e2e_mcp_ingress.resources[0].spec.domain }}/realms/keycloak/protocol/openid-connect/token"
+        method: POST
+        body_format: form
+        body:
+          grant_type: password
+          client_id: mcp-gateway
+          client_secret: mcp-gateway-secret
+          username: "{{ item }}"
+          password: "{{ 'user1pass' if item == 'user1' else 'user2pass' }}"
+        validate_certs: false
+        status_code: 200
+        return_content: true
+      loop:
+        - user1
+        - user2
+      register: e2e_mcp_tokens
+      no_log: true
+
+    - name: "MCP | Reject an unauthenticated initialize call"
+      ansible.builtin.uri:
+        url: "https://{{ e2e_mcp_hosts[0] }}/mcp"
+        method: POST
+        body_format: json
+        headers:
+          Accept: application/json, text/event-stream
+        body:
+          jsonrpc: "2.0"
+          id: 1
+          method: initialize
+          params:
+            protocolVersion: "2024-11-05"
+            capabilities: {}
+            clientInfo:
+              name: qa-e2e
+              version: "1.0"
+        validate_certs: false
+        status_code: 401
+        follow_redirects: none
+
+    - name: "MCP | Accept initialize for user1 and user2"
+      ansible.builtin.uri:
+        url: "https://{{ e2e_mcp_hosts[0] }}/mcp"
+        method: POST
+        body_format: json
+        headers:
+          Authorization: "Bearer {{ item.json.access_token }}"
+          Accept: application/json, text/event-stream
+        body:
+          jsonrpc: "2.0"
+          id: 1
+          method: initialize
+          params:
+            protocolVersion: "2024-11-05"
+            capabilities: {}
+            clientInfo:
+              name: qa-e2e
+              version: "1.0"
+        validate_certs: false
+        status_code: 200
+        follow_redirects: none
+      loop: "{{ e2e_mcp_tokens.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      no_log: true

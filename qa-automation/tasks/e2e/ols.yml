@@ -1,0 +1,77 @@
+---
+# Asks the in-cluster Lightspeed API one question.
+# Does not open the chat panel, approve tools, or create an AgenticRun.
+
+- name: "Ols | Get a running lightspeed-app-server pod"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    namespace: openshift-lightspeed
+  register: e2e_ols_pods
+  until: >-
+    e2e_ols_pods is succeeded and
+    e2e_ols_pods.resources | default([])
+    | selectattr('metadata.name', 'match', '^lightspeed-app-server-')
+    | selectattr('status.phase', 'equalto', 'Running')
+    | list | length > 0
+  retries: "{{ qa_api_retries }}"
+  delay: "{{ qa_poll_delay }}"
+
+- name: "Ols | Select the app server pod and container"
+  ansible.builtin.set_fact:
+    e2e_ols_pod: >-
+      {{
+        e2e_ols_pods.resources
+        | selectattr('metadata.name', 'match', '^lightspeed-app-server-')
+        | selectattr('status.phase', 'equalto', 'Running')
+        | list
+        | first
+      }}
+
+- name: "Ols | Read a token for the Lightspeed API"
+  ansible.builtin.command: oc whoami -t
+  register: e2e_ols_token
+  changed_when: false
+  no_log: true
+
+- name: "Ols | Query /v1/query"
+  ansible.builtin.command:
+    argv:
+      - oc
+      - exec
+      - -n
+      - openshift-lightspeed
+      - "{{ e2e_ols_pod.metadata.name }}"
+      - -c
+      - "{{ e2e_ols_pod.spec.containers[0].name }}"
+      - --
+      - curl
+      - -sk
+      - -m
+      - "90"
+      - -w
+      - "\nHTTP_STATUS:%{http_code}"
+      - -X
+      - POST
+      - https://localhost:8443/v1/query
+      - -H
+      - "Authorization: Bearer {{ e2e_ols_token.stdout }}"
+      - -H
+      - "Content-Type: application/json"
+      - -d
+      - '{"query":"What is the difference between a Deployment and a Pod?"}'
+  register: e2e_ols_query
+  changed_when: false
+  no_log: true
+  failed_when: false
+
+- name: "Ols | Require HTTP 200 and a non-empty answer"
+  ansible.builtin.fail:
+    msg: >-
+      Lightspeed /v1/query did not return HTTP 200 with a body
+      (rc={{ e2e_ols_query.rc }},
+      {{ e2e_ols_query.stdout | default('') | regex_search('HTTP_STATUS:[0-9]+') | default('no status line') }}).
+  when: >-
+    e2e_ols_query.rc != 0 or
+    'HTTP_STATUS:200' not in (e2e_ols_query.stdout | default('')) or
+    (e2e_ols_query.stdout | default('') | regex_replace('(?s)HTTP_STATUS:[0-9]+\s*$', '') | trim | length) < 15

@@ -1,0 +1,72 @@
+---
+# Cluster-wide readiness. Read-only. Available=Unknown with reason Unmanaged
+# is not a failure. A Degraded operator that is still Available is still serving.
+
+- name: "Base | Nodes are Ready"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+  register: hc_nodes
+  ignore_errors: true
+
+- name: "Base | Record failure if the node list could not be read"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['base: could not list cluster nodes'] }}"
+  when: >-
+    hc_nodes is failed or
+    hc_nodes.resources | default([]) | length == 0
+
+- name: "Base | Record failure for any node that is not Ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['base: node ' + item.metadata.name + ' is not Ready'] }}"
+  loop: "{{ hc_nodes.resources | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  when: >-
+    item.status.conditions | default([])
+    | selectattr('type', 'equalto', 'Ready')
+    | selectattr('status', 'equalto', 'True')
+    | list | length == 0
+
+- name: "Base | ClusterOperators are Available"
+  kubernetes.core.k8s_info:
+    api_version: config.openshift.io/v1
+    kind: ClusterOperator
+  register: hc_cluster_operators
+  ignore_errors: true
+
+- name: "Base | Record failure if any ClusterOperator is Available=False"
+  ansible.builtin.set_fact:
+    hc_failures: >-
+      {{ hc_failures + ['base: ClusterOperator ' + item.metadata.name + ' is Available=False'] }}
+  loop: "{{ hc_cluster_operators.resources | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  when: >-
+    hc_cluster_operators is not failed and
+    item.status.conditions | default([])
+    | selectattr('type', 'equalto', 'Available')
+    | selectattr('status', 'equalto', 'False')
+    | list | length > 0
+
+- name: "Base | Record failure if ClusterOperators could not be listed"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['base: could not list ClusterOperators'] }}"
+  when: hc_cluster_operators is failed
+
+- name: "Base | Showroom pod is running"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    label_selectors:
+      - app.kubernetes.io/name=showroom
+  register: hc_showroom_pods
+  ignore_errors: true
+
+- name: "Base | Record failure if Showroom pod is not running"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['base: no Running Showroom pod found'] }}"
+  when: >-
+    hc_showroom_pods is failed or
+    hc_showroom_pods.resources | default([]) | length == 0 or
+    hc_showroom_pods.resources | selectattr('status.phase', 'equalto', 'Running') | list | length == 0

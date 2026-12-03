@@ -1,0 +1,30 @@
+---
+# opp-config syncs gitops/ (Trusted Artifact Signer, ZTWIM, the RHEL 10 template).
+
+- name: "GitOps | Get opp-config Application"
+  kubernetes.core.k8s_info:
+    api_version: argoproj.io/v1alpha1
+    kind: Application
+    name: opp-config
+    namespace: openshift-gitops
+  register: hc_gitops_app
+  ignore_errors: true
+
+- name: "GitOps | Record failure if opp-config is not Synced and Healthy"
+  ansible.builtin.set_fact:
+    hc_failures: >-
+      {{ hc_failures + ['gitops: Application opp-config sync=' + (hc_gitops_app.resources[0].status.sync.status | default('')) + ' health=' + (hc_gitops_app.resources[0].status.health.status | default(''))] }}
+  when: >-
+    hc_gitops_app is not failed and
+    hc_gitops_app.resources | default([]) | length > 0 and
+    (
+      hc_gitops_app.resources[0].status.sync.status | default('') != 'Synced' or
+      hc_gitops_app.resources[0].status.health.status | default('') != 'Healthy'
+    )
+
+- name: "GitOps | Record failure if opp-config is missing"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['gitops: Application opp-config missing in openshift-gitops'] }}"
+  when: >-
+    hc_gitops_app is failed or
+    hc_gitops_app.resources | default([]) | length == 0

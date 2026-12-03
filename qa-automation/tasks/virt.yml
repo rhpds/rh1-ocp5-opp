@@ -1,0 +1,100 @@
+---
+# Module 1 prerequisites. The lab starts with no virtual machines.
+# Students create rhel9-lab-vm and rhel10-lab-vm.
+
+- name: "Virt | Get HyperConverged"
+  kubernetes.core.k8s_info:
+    api_version: hco.kubevirt.io/v1beta1
+    kind: HyperConverged
+    name: kubevirt-hyperconverged
+    namespace: openshift-cnv
+  register: hc_virt_hco
+  ignore_errors: true
+
+- name: "Virt | Record failure if HyperConverged is not Available"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['virt: HyperConverged kubevirt-hyperconverged not Available in openshift-cnv'] }}"
+  when: >-
+    hc_virt_hco is failed or
+    hc_virt_hco.resources | default([]) | length == 0 or
+    (
+      hc_virt_hco.resources[0].status.conditions | default([])
+      | selectattr('type', 'equalto', 'Available')
+      | selectattr('status', 'equalto', 'True')
+      | list | length == 0
+    )
+
+- name: "Virt | Get RHEL boot source DataSources"
+  kubernetes.core.k8s_info:
+    api_version: cdi.kubevirt.io/v1beta1
+    kind: DataSource
+    name: "{{ item }}"
+    namespace: openshift-virtualization-os-images
+  loop:
+    - rhel9
+    - rhel10
+  register: hc_virt_datasources
+  ignore_errors: true
+
+- name: "Virt | Record failure if a boot source DataSource is not Ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['virt: DataSource ' + item.item + ' not Ready in openshift-virtualization-os-images'] }}"
+  loop: "{{ hc_virt_datasources.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('datasource') }}"
+  when: >-
+    item is failed or
+    item.resources | default([]) | length == 0 or
+    (
+      item.resources[0].status.conditions | default([])
+      | selectattr('type', 'equalto', 'Ready')
+      | selectattr('status', 'equalto', 'True')
+      | list | length == 0
+    )
+
+- name: "Virt | Get Red Hat Enterprise Linux 10 template"
+  kubernetes.core.k8s_info:
+    api_version: template.openshift.io/v1
+    kind: Template
+    name: rhel10-server-medium
+    namespace: openshift
+  register: hc_virt_template
+  ignore_errors: true
+
+- name: "Virt | Record failure if the RHEL 10 template is missing"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['virt: Template rhel10-server-medium missing in openshift'] }}"
+  when: >-
+    hc_virt_template is failed or
+    hc_virt_template.resources | default([]) | length == 0
+
+- name: "Virt | Get rhel-webserver namespace"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: rhel-webserver
+  register: hc_virt_namespace
+  ignore_errors: true
+
+- name: "Virt | Record failure if rhel-webserver is missing"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['virt: namespace rhel-webserver is missing'] }}"
+  when: >-
+    hc_virt_namespace is failed or
+    hc_virt_namespace.resources | default([]) | length == 0
+
+- name: "Virt | Get rhel-webserver cloud-init secret"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    name: rhel-webserver-cloudinit
+    namespace: rhel-webserver
+  register: hc_virt_secret
+  ignore_errors: true
+
+- name: "Virt | Record failure if the cloud-init secret is missing"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['virt: Secret rhel-webserver-cloudinit missing in rhel-webserver'] }}"
+  when: >-
+    hc_virt_secret is failed or
+    hc_virt_secret.resources | default([]) | length == 0

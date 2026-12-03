@@ -1,13 +1,63 @@
 ---
-# E2E — End-to-end test
-# Runs all module solve + validate sequences to verify the full lab
-# works from start to finish without manual intervention.
+# E2E — module solve and validate sequences.
+# Creates qa-e2e- resources and deletes them afterward.
+# Does not create rhel9-lab-vm, rhel10-lab-vm, patient-portal, or
+# policy-patient-portal, and does not kill the student frontend.
+#
+# Coverage notes are printed even when a check fails. They do not clear a failure.
 
-- name: "End-to-End Test"
+- name: End-to-End Test
   hosts: localhost
   connection: local
   gather_facts: false
+  module_defaults:
+    group/kubernetes.core.k8s:
+      kubeconfig: "{{ k8s_kubeconfig | default(omit) }}"
+  environment:
+    KUBECONFIG: "{{ k8s_kubeconfig | default(omit) }}"
+    K8S_AUTH_KUBECONFIG: "{{ k8s_kubeconfig | default(omit) }}"
+  vars:
+    hc_failures: []
+    qa_api_retries: 12
+    qa_poll_delay: 5
+    qa_namespace_delete_retries: 60
+    qa_vmi_retries: 40
+    qa_vmi_delay: 15
+    qa_readiness_retries: 60
+    qa_enforcement_retries: 24
+    qa_enforcement_delay: 10
+    qa_policy_retries: 36
+    qa_policy_delay: 10
+    qa_coverage_notes:
+      - "Lightspeed chat, tool approval, and agentic run execution are not automated."
+      - "The RHACS console violation page is not automated. The behavior check asserts the pod is killed."
+      - "The virt-host-compliance scan schedule is not automated."
+      - "Hosted Control Plane creation is not automated."
+      - "RHEL 10 registration and guest vulnerability indexing are not automated."
+      - "cosign browser sign-in is not automated."
+      - "The optional Lightwell pin is not automated. help-im-vulnerable may be absent."
   tasks:
-    - name: "TODO: Implement end-to-end test sequence"
-      ansible.builtin.debug:
-        msg: "Replace this task with your e2e test implementation"
+    - name: "Auth | Establish cluster authentication"
+      ansible.builtin.include_tasks: tasks/_auth.yml
+
+    - name: "E2E | Run module sequences"
+      block:
+        - name: "Virt | Run the virtualization sequence"
+          ansible.builtin.include_tasks: tasks/e2e/virt.yml
+
+        - name: "Ols | Run the Lightspeed sequence"
+          ansible.builtin.include_tasks: tasks/e2e/ols.yml
+
+        - name: "MCP | Run the gateway sequence"
+          ansible.builtin.include_tasks: tasks/e2e/mcp.yml
+
+        - name: "Security | Run the security sequence"
+          ansible.builtin.include_tasks: tasks/e2e/security.yml
+
+        - name: "TAS | Run the signer sequence"
+          ansible.builtin.include_tasks: tasks/e2e/tas.yml
+
+      always:
+        - name: Report automated-test coverage notes
+          ansible.builtin.debug:
+            var: qa_coverage_notes

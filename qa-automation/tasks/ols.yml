@@ -1,0 +1,34 @@
+---
+# Classic Lightspeed. Agentic runs and chat approval are exercised by the student.
+
+- name: "Ols | Get OLSConfig"
+  kubernetes.core.k8s_info:
+    api_version: ols.openshift.io/v1alpha1
+    kind: OLSConfig
+    name: cluster
+  register: hc_ols_config
+  ignore_errors: true
+
+- name: "Ols | Record failure if OLSConfig is missing"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ols: OLSConfig/cluster not found'] }}"
+  when: >-
+    hc_ols_config is failed or
+    hc_ols_config.resources | default([]) | length == 0
+
+- name: "Ols | Get lightspeed-app-server deployment"
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: lightspeed-app-server
+    namespace: openshift-lightspeed
+  register: hc_ols_server
+  ignore_errors: true
+
+- name: "Ols | Record failure if lightspeed-app-server is not ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ols: Deployment lightspeed-app-server not ready in openshift-lightspeed'] }}"
+  when: >-
+    hc_ols_server is failed or
+    hc_ols_server.resources | default([]) | length == 0 or
+    (hc_ols_server.resources[0].status.readyReplicas | default(0) | int) < 1

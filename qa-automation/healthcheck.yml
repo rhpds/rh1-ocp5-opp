@@ -1,15 +1,64 @@
 ---
-# HEALTHCHECK — Quick environment readiness check
-# Runs post-provisioning to verify the lab environment is functional.
-# Should complete in under 60 seconds.
-#
+# HEALTHCHECK — post-provision readiness.
+# Read-only. Collects every failure and reports them together.
 # Exit 0 = healthy, non-zero = unhealthy.
+#
+# Does not require student-created objects: virtual machines, a HostedCluster,
+# patient-portal, a compliance scan schedule, or help-im-vulnerable.
+# patient-portal is deployed by setup.sh. The student creates the rest.
 
-- name: "Environment Health Check"
+- name: Environment Health Check
   hosts: localhost
   connection: local
   gather_facts: false
+  module_defaults:
+    group/kubernetes.core.k8s:
+      kubeconfig: "{{ k8s_kubeconfig | default(omit) }}"
+  environment:
+    KUBECONFIG: "{{ k8s_kubeconfig | default(omit) }}"
+    K8S_AUTH_KUBECONFIG: "{{ k8s_kubeconfig | default(omit) }}"
+  vars:
+    hc_failures: []
   tasks:
-    - name: "TODO: Implement health checks"
+    - name: "Auth | Establish cluster authentication"
+      ansible.builtin.include_tasks: tasks/_auth.yml
+
+    - name: "Base | Run cluster checks"
+      ansible.builtin.include_tasks: tasks/base.yml
+
+    - name: "Virt | Run virtualization checks"
+      ansible.builtin.include_tasks: tasks/virt.yml
+
+    - name: "Fleet | Run fleet checks"
+      ansible.builtin.include_tasks: tasks/fleet.yml
+
+    - name: "GitOps | Run GitOps checks"
+      ansible.builtin.include_tasks: tasks/gitops.yml
+
+    - name: "Security | Run RHACS and compliance checks"
+      ansible.builtin.include_tasks: tasks/security.yml
+
+    - name: "Quay | Run registry checks"
+      ansible.builtin.include_tasks: tasks/quay.yml
+
+    - name: "Ols | Run Lightspeed checks"
+      ansible.builtin.include_tasks: tasks/ols.yml
+
+    - name: "AI | Run Module 2 fixture checks"
+      ansible.builtin.include_tasks: tasks/ai.yml
+
+    - name: "ZTWIM | Run workload identity checks"
+      ansible.builtin.include_tasks: tasks/ztwim.yml
+
+    - name: "TAS | Run Trusted Artifact Signer checks"
+      ansible.builtin.include_tasks: tasks/tas.yml
+
+    - name: Report healthy
       ansible.builtin.debug:
-        msg: "Replace this task with checks that verify the environment is ready"
+        msg: "Healthcheck passed, no failures found"
+      when: hc_failures | length == 0
+
+    - name: Fail if any checks failed
+      ansible.builtin.fail:
+        msg: "{{ hc_failures }}"
+      when: hc_failures | length > 0

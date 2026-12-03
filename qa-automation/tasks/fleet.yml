@@ -1,0 +1,60 @@
+---
+# Hub plus the imported cluster the lab pages call aws-us.
+# Hosted Control Plane clusters are created by the student and are not required.
+
+- name: "Fleet | Get MultiClusterHub"
+  kubernetes.core.k8s_info:
+    api_version: operator.open-cluster-management.io/v1
+    kind: MultiClusterHub
+    name: multiclusterhub
+    namespace: open-cluster-management
+  register: hc_fleet_mch
+  ignore_errors: true
+
+- name: "Fleet | Record failure if MultiClusterHub is not Running"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['fleet: MultiClusterHub multiclusterhub not Running in open-cluster-management'] }}"
+  when: >-
+    hc_fleet_mch is failed or
+    hc_fleet_mch.resources | default([]) | length == 0 or
+    hc_fleet_mch.resources[0].status.phase | default('') != 'Running'
+
+- name: "Fleet | Get ManagedClusters"
+  kubernetes.core.k8s_info:
+    api_version: cluster.open-cluster-management.io/v1
+    kind: ManagedCluster
+  register: hc_fleet_clusters
+  ignore_errors: true
+
+- name: "Fleet | Collect Available ManagedCluster names"
+  ansible.builtin.set_fact:
+    hc_fleet_available_names: []
+
+- name: "Fleet | Record each Available ManagedCluster"
+  ansible.builtin.set_fact:
+    hc_fleet_available_names: "{{ hc_fleet_available_names + [item.metadata.name] }}"
+  loop: "{{ hc_fleet_clusters.resources | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  when: >-
+    hc_fleet_clusters is not failed and
+    item.status.conditions | default([])
+    | selectattr('type', 'equalto', 'Available')
+    | selectattr('status', 'equalto', 'True')
+    | list | length > 0
+
+- name: "Fleet | Record failure if ManagedClusters could not be listed"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['fleet: could not list ManagedClusters'] }}"
+  when: hc_fleet_clusters is failed
+
+- name: "Fleet | Record failure if aws-us is not one of at least two Available clusters"
+  ansible.builtin.set_fact:
+    hc_failures: >-
+      {{ hc_failures + ['fleet: expected aws-us among at least two Available ManagedClusters, found ' + (hc_fleet_available_names | join(', '))] }}
+  when: >-
+    hc_fleet_clusters is not failed and
+    (
+      hc_fleet_available_names | length < 2 or
+      'aws-us' not in hc_fleet_available_names
+    )

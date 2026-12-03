@@ -1,0 +1,59 @@
+---
+# RHACS Central and the Compliance Operator.
+# The virt-host-compliance scan schedule is created by the student.
+
+- name: "Security | Get RHACS central deployment"
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: central
+    namespace: stackrox
+  register: hc_security_central
+  ignore_errors: true
+
+- name: "Security | Record failure if RHACS central is not ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['security: Deployment central not ready in stackrox'] }}"
+  when: >-
+    hc_security_central is failed or
+    hc_security_central.resources | default([]) | length == 0 or
+    (hc_security_central.resources[0].status.readyReplicas | default(0) | int) < 1
+
+- name: "Security | Get routes in stackrox"
+  kubernetes.core.k8s_info:
+    api_version: route.openshift.io/v1
+    kind: Route
+    namespace: stackrox
+  register: hc_security_routes
+  ignore_errors: true
+
+- name: "Security | Record failure if no Central route is present"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['security: Central route missing in stackrox (expected central or central-reencrypt)'] }}"
+  when: >-
+    hc_security_routes is failed or
+    (
+      hc_security_routes.resources | default([])
+      | selectattr('metadata.name', 'in', ['central', 'central-reencrypt'])
+      | list | length == 0
+    )
+
+- name: "Security | Get compliance-operator ClusterServiceVersion"
+  kubernetes.core.k8s_info:
+    api_version: operators.coreos.com/v1alpha1
+    kind: ClusterServiceVersion
+    namespace: openshift-compliance
+  register: hc_security_compliance
+  ignore_errors: true
+
+- name: "Security | Record failure if compliance-operator CSV has not succeeded"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['security: compliance-operator CSV not Succeeded in openshift-compliance'] }}"
+  when: >-
+    hc_security_compliance is failed or
+    (
+      hc_security_compliance.resources | default([])
+      | selectattr('metadata.name', 'match', 'compliance-operator.*')
+      | selectattr('status.phase', 'equalto', 'Succeeded')
+      | list | length == 0
+    )

@@ -1,0 +1,36 @@
+---
+# The operator and SPIRE agent are preinstalled. ClusterSPIFFEID is created by the student.
+
+- name: "ZTWIM | Get controller deployment"
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: zero-trust-workload-identity-manager-controller-manager
+    namespace: zero-trust-workload-identity-manager
+  register: hc_ztwim_deploy
+  ignore_errors: true
+
+- name: "ZTWIM | Record failure if the controller is not ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ztwim: controller deployment not ready in zero-trust-workload-identity-manager'] }}"
+  when: >-
+    hc_ztwim_deploy is failed or
+    hc_ztwim_deploy.resources | default([]) | length == 0 or
+    (hc_ztwim_deploy.resources[0].status.readyReplicas | default(0) | int) < 1
+
+- name: "ZTWIM | Get SpireAgent"
+  kubernetes.core.k8s_info:
+    api_version: operator.openshift.io/v1alpha1
+    kind: SpireAgent
+    name: cluster
+    namespace: zero-trust-workload-identity-manager
+  register: hc_ztwim_agent
+  ignore_errors: true
+
+- name: "ZTWIM | Record failure if node attestation is not enabled"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ztwim: SpireAgent/cluster nodeAttestor.k8sPSATEnabled is not true'] }}"
+  when: >-
+    hc_ztwim_agent is failed or
+    hc_ztwim_agent.resources | default([]) | length == 0 or
+    (hc_ztwim_agent.resources[0].spec.nodeAttestor.k8sPSATEnabled | default('') | string | lower) != 'true'

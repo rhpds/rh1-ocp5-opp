@@ -1,0 +1,74 @@
+---
+# Removes qa-e2e objects. The RHACM policy is removed before the namespace,
+# because an enforce policy will recreate that namespace.
+
+- name: "Security | Delete QA SecurityPolicy"
+  kubernetes.core.k8s:
+    state: absent
+    api_version: config.stackrox.io/v1alpha1
+    kind: SecurityPolicy
+    name: qa-e2e-alpine-linux-package-manager
+    namespace: stackrox
+
+- name: "Security | Delete QA ClusterSPIFFEID"
+  kubernetes.core.k8s:
+    state: absent
+    api_version: spire.spiffe.io/v1alpha1
+    kind: ClusterSPIFFEID
+    name: qa-e2e-patient-portal-frontend
+
+- name: "Security | Delete QA PlacementBinding"
+  kubernetes.core.k8s:
+    state: absent
+    api_version: policy.open-cluster-management.io/v1
+    kind: PlacementBinding
+    name: qa-e2e-binding-patient-portal
+    namespace: policies
+
+- name: "Security | Delete QA Placement"
+  kubernetes.core.k8s:
+    state: absent
+    api_version: cluster.open-cluster-management.io/v1beta1
+    kind: Placement
+    name: qa-e2e-placement-patient-portal
+    namespace: policies
+
+- name: "Security | Delete QA Policy"
+  kubernetes.core.k8s:
+    state: absent
+    api_version: policy.open-cluster-management.io/v1
+    kind: Policy
+    name: qa-e2e-patient-portal
+    namespace: policies
+
+- name: "Security | Wait until the QA Policy is gone"
+  kubernetes.core.k8s_info:
+    api_version: policy.open-cluster-management.io/v1
+    kind: Policy
+    name: qa-e2e-patient-portal
+    namespace: policies
+  register: e2e_security_policy_gone
+  until: >-
+    e2e_security_policy_gone is succeeded and
+    e2e_security_policy_gone.resources | default([]) | length == 0
+  retries: "{{ qa_namespace_delete_retries }}"
+  delay: "{{ qa_poll_delay }}"
+
+- name: "Security | Delete QA namespace"
+  kubernetes.core.k8s:
+    state: absent
+    api_version: v1
+    kind: Namespace
+    name: qa-e2e-patient-portal
+
+- name: "Security | Wait until the QA namespace is gone"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: qa-e2e-patient-portal
+  register: e2e_security_ns_gone
+  until: >-
+    e2e_security_ns_gone is succeeded and
+    e2e_security_ns_gone.resources | default([]) | length == 0
+  retries: "{{ qa_namespace_delete_retries }}"
+  delay: "{{ qa_poll_delay }}"

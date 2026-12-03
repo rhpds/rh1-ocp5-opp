@@ -1,0 +1,137 @@
+---
+# Creates qa-e2e-rhel9-vm from the rhel9 boot source and deletes the project.
+# Names are not the ones in module-01-virtualization.adoc (rhel9-lab-vm).
+# The RHEL 10 guest is not created here. It has to live in rhel-webserver so
+# it can read the Satellite secret, and first-boot registration is not a
+# pass/fail signal for this run.
+
+- name: "Virt | Delete leftover qa-e2e-vm-demo project"
+  kubernetes.core.k8s:
+    state: absent
+    api_version: project.openshift.io/v1
+    kind: Project
+    name: qa-e2e-vm-demo
+  register: _qa_virt_delete
+  until: _qa_virt_delete is succeeded
+  retries: "{{ qa_api_retries }}"
+  delay: "{{ qa_poll_delay }}"
+
+- name: "Virt | Wait until qa-e2e-vm-demo is gone"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: qa-e2e-vm-demo
+  register: _qa_virt_ns
+  until: >-
+    _qa_virt_ns is succeeded and
+    _qa_virt_ns.resources | default([]) | length == 0
+  retries: "{{ qa_namespace_delete_retries }}"
+  delay: "{{ qa_poll_delay }}"
+
+- name: "Virt | Create qa-e2e-rhel9-vm and clean it up"
+  block:
+    - name: "Virt | Create qa-e2e-vm-demo project"
+      kubernetes.core.k8s:
+        state: present
+        api_version: project.openshift.io/v1
+        kind: Project
+        name: qa-e2e-vm-demo
+      register: _qa_virt_project
+      until: _qa_virt_project is succeeded
+      retries: "{{ qa_api_retries }}"
+      delay: "{{ qa_poll_delay }}"
+
+    - name: "Virt | Create qa-e2e-rhel9-vm"
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: kubevirt.io/v1
+          kind: VirtualMachine
+          metadata:
+            name: qa-e2e-rhel9-vm
+            namespace: qa-e2e-vm-demo
+          spec:
+            running: true
+            instancetype:
+              kind: virtualMachineClusterInstancetype
+              name: u1.medium
+            preference:
+              kind: virtualMachineClusterPreference
+              name: rhel.9
+            dataVolumeTemplates:
+              - metadata:
+                  name: qa-e2e-rhel9-vm
+                spec:
+                  sourceRef:
+                    kind: DataSource
+                    name: rhel9
+                    namespace: openshift-virtualization-os-images
+                  storage:
+                    resources:
+                      requests:
+                        storage: 30Gi
+            template:
+              spec:
+                domain:
+                  devices: {}
+                volumes:
+                  - name: qa-e2e-rhel9-vm
+                    dataVolume:
+                      name: qa-e2e-rhel9-vm
+      register: _qa_virt_vm
+      until: _qa_virt_vm is succeeded
+      retries: "{{ qa_api_retries }}"
+      delay: "{{ qa_poll_delay }}"
+
+    - name: "Virt | Wait until the virtual machine instance is Running"
+      kubernetes.core.k8s_info:
+        api_version: kubevirt.io/v1
+        kind: VirtualMachineInstance
+        name: qa-e2e-rhel9-vm
+        namespace: qa-e2e-vm-demo
+      register: e2e_virt_vmi
+      until: >-
+        e2e_virt_vmi is succeeded and
+        e2e_virt_vmi.resources | default([]) | length > 0 and
+        e2e_virt_vmi.resources[0].status.phase | default('') == 'Running'
+      retries: "{{ qa_vmi_retries }}"
+      delay: "{{ qa_vmi_delay }}"
+
+    - name: "Virt | Wait until the virt-launcher pod is Running"
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: qa-e2e-vm-demo
+        label_selectors:
+          - vm.kubevirt.io/name=qa-e2e-rhel9-vm
+      register: e2e_virt_pod
+      until: >-
+        e2e_virt_pod is succeeded and
+        e2e_virt_pod.resources | default([]) | length > 0 and
+        e2e_virt_pod.resources[0].status.phase | default('') == 'Running'
+      retries: "{{ qa_api_retries }}"
+      delay: "{{ qa_poll_delay }}"
+
+  always:
+    - name: "Virt | Delete qa-e2e-vm-demo project"
+      kubernetes.core.k8s:
+        state: absent
+        api_version: project.openshift.io/v1
+        kind: Project
+        name: qa-e2e-vm-demo
+      register: _qa_virt_cleanup
+      until: _qa_virt_cleanup is succeeded
+      retries: "{{ qa_api_retries }}"
+      delay: "{{ qa_poll_delay }}"
+
+    - name: "Virt | Wait until qa-e2e-vm-demo is gone"
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Namespace
+        name: qa-e2e-vm-demo
+      register: _qa_virt_ns_done
+      until: >-
+        _qa_virt_ns_done is succeeded and
+        _qa_virt_ns_done.resources | default([]) | length == 0
+      retries: "{{ qa_namespace_delete_retries }}"
+      delay: "{{ qa_poll_delay }}"

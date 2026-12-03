@@ -1,0 +1,58 @@
+---
+# Module 2 says these applications are already on the cluster.
+# ImagePullBackOff in inventory is an intentional fixture, so any pod counts.
+
+- name: "AI | Get pods in troubleshooting namespaces"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    namespace: "{{ item }}"
+  loop:
+    - payments
+    - catalog-service
+    - inventory
+    - service-mesh
+  register: hc_ai_pods
+  ignore_errors: true
+
+- name: "AI | Record failure if a troubleshooting namespace has no pods"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: namespace ' + item.item + ' is missing or has no pods'] }}"
+  loop: "{{ hc_ai_pods.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('namespace') }}"
+  when: >-
+    item is failed or
+    item.resources | default([]) | length == 0
+
+- name: "AI | Get MCP server registrations"
+  kubernetes.core.k8s_info:
+    api_version: mcp.kuadrant.io/v1alpha1
+    kind: MCPServerRegistration
+    name: "{{ item }}"
+    namespace: mock-mcp-servers
+  loop:
+    - inventory
+    - payments
+    - accounts
+  register: hc_ai_mcp
+  ignore_errors: true
+
+- name: "AI | Record failure if an MCP server registration is not Ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: MCPServerRegistration ' + item.item + ' not Ready in mock-mcp-servers'] }}"
+  loop: "{{ hc_ai_mcp.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('registration') }}"
+  when: >-
+    item is failed or
+    item.resources | default([]) | length == 0 or
+    (
+      (
+        item.resources[0].status.conditions | default([])
+        | selectattr('type', 'equalto', 'Ready')
+        | selectattr('status', 'equalto', 'True')
+        | list | length == 0
+      )
+      and (item.resources[0].status.ready | default('') | string | lower) != 'true'
+    )
