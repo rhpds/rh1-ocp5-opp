@@ -24,9 +24,7 @@ spec:
   learning_objectives:
     - "Deploy a Hosted Control Plane (HCP) cluster in an EMEA region using Red Hat Advanced Cluster Management and verify it is registered in the fleet inventory"
     - "Use OpenShift Lightspeed for agentic troubleshooting, and call cluster and security APIs through an MCP server and the MCP gateway"
-    - "Apply RHACM and RHACS policy to the patient-portal application already running on local-cluster and aws-us, attest that application with Zero Trust Workload Identity Manager, and rotate its service TLS certificate"
-    - "Configure multi-cluster data residency and GDPR policy-as-code using RHACM Policies, Placements, and PlacementBindings targeting the EMEA cluster"
-    - "Configure multi-profile compliance scans (CIS, Essential 8, NERC-CIP, PCI-DSS, STIG) across clusters using RHACS and the Compliance Operator"
+    - "Attest patient-portal nodes and the frontend with Zero Trust Workload Identity Manager, enforce TLS on the frontend route and rotate its service certificate, enforce an RHACS runtime behavior policy on that workload and verify it, then apply an RHACM policy on local-cluster and aws-us and verify the policy is compliant"
     - "Observe and verify real-time runtime security enforcement by triggering a RHACS policy violation and confirming pod termination"
     - "Build a container image from a Red Hat UBI golden base image and push it to a private Red Hat Quay registry"
     - "Sign container images using cosign backed by Red Hat Trusted Artifact Signer (Fulcio CA, Rekor transparency log, TUF) with OIDC identity verification"
@@ -110,14 +108,14 @@ approval_checklist:
     prerequisites_verifiable: false
     assessment_strategy: ""
     catalog_gap: ""
-    design_overview: "This advanced lab covers sovereign cloud architecture using the full Red Hat OpenShift Platform Plus suite across a three-cluster fleet (hub, EMEA HCP, and US managed cluster). Content is organized into three modules, Virtualization, AI Adoption, and Security and Sovereignty, plus an optional extra for Lightwell and image signing. Students enforce data residency and regulatory compliance through RHACM policy-as-code, demonstrate runtime security enforcement with RHACS, and use OpenShift Lightspeed for agentic troubleshooting, the MCP server, and the MCP gateway. Former supplementary governance exercises remain in the lab as optional sections at the end of Module 3."
+    design_overview: "This advanced lab covers sovereign cloud architecture using the full Red Hat OpenShift Platform Plus suite across a three-cluster fleet (hub, EMEA HCP, and US managed cluster). Content is organized into three modules, Virtualization, AI Adoption, and Security and Sovereignty, plus an optional extra for Lightwell and image signing. In Security and Sovereignty, students start at node attestation, attest the workload, enforce TLS on its route, verify an RHACS behavior policy, and finish with RHACM cluster policy. They also use OpenShift Lightspeed for agentic troubleshooting, the MCP server, and the MCP gateway. Module 3 ends with a policy takeaway and a link to the Lightwell extra."
     module_summaries:
       - title: "Virtualization"
         overview: "Students create an HCP/EMEA cluster via RHACM, then create a RHEL virtual machine named rhel9-lab-vm. OpenShift Lightspeed creates it first. If Lightspeed does not leave the machine running, students create the same machine from the RHEL 9 template. They then confirm the hub cluster is compliant through the Compliance Operator and RHACS, and review vulnerabilities for that virtual machine in RHACS or by asking Lightspeed to query RHACS. The EMEA cluster continues provisioning while students move on."
       - title: "AI Adoption"
         overview: "Students follow the OpenShift 5 First Look exercises: agentic troubleshooting, an MCP server for OpenShift and RHACS, and the MCP gateway in Red Hat Connectivity Link."
       - title: "Security and Sovereignty"
-        overview: "The patient-portal application is already deployed on local-cluster and aws-us. Students write an RHACM policy for that application, enforce an RHACS runtime rule in the same namespace, attest the nodes and the frontend with ZTWIM, and rotate the frontend Service TLS certificate. Optional sections cover regional governance."
+        overview: "The patient-portal application is already deployed on local-cluster and aws-us. Students attest the nodes with ZTWIM, attest the frontend on those nodes, enforce TLS on the frontend route and rotate the service certificate, enforce an RHACS runtime behavior policy and verify the pod is killed, then apply an RHACM policy to both clusters and verify it is compliant. The module ends with a policy takeaway and a link to the Lightwell extra."
       - title: "Extra: Lightwell and trusted software supply chain"
         overview: "A 30 minute optional module. Students confirm the Lightwell pin for CVE-2022-40152 when that demo is present, then rebuild the patient-portal frontend from a Universal Base Image in Quay and sign it with cosign and Red Hat Trusted Artifact Signer."
     rcars_overlap_pct: 83

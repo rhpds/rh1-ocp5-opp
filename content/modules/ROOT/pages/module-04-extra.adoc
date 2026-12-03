@@ -1,7 +1,7 @@
 [[extra]]
 = Extra: Lightwell and the trusted software supply chain
 
-This module is optional. Budget about 30 minutes. The first half is Lightwell: a rebuild that keeps the same upstream version and adds a `.rhlw` suffix. The second half is the trusted software supply chain for patient-portal: a Red Hat Universal Base Image in Quay, a rebuild, and a cosign signature from Red Hat Trusted Artifact Signer.
+This module is optional. Budget about 30 minutes. The first half is link:https://www.redhat.com/en/lightwell[Lightwell^]: a rebuild that keeps the same upstream version and adds a `.rhlw` suffix. The second half is the trusted software supply chain for patient-portal: a Red Hat Universal Base Image in Quay, a rebuild, and a cosign signature from Red Hat Trusted Artifact Signer.
 
 The full Lightwell workshop is ten steps and about two hours. It lives in the OpenShift Security Roadshow as link:https://rhpds.github.io/ocp5-rhacs-showroom/modules/lwjava-INDEX.html[Lightwell Java workshop^]. This module keeps the finding, the pin, and the signature.
 
@@ -168,4 +168,4 @@ cosign tree $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
 If `~/demo-applications` or cosign is missing, run `bash setup.sh` again from your clone of this lab repository. That script clones the demo applications and installs cosign. A Lightwell rebuild and this signature are different statements. The `.rhlw` jar is the patched library. The cosign signature is your attestation of the image you pushed.
 ====
 
-Proceed to xref:conclusion.adoc[the conclusion], or return to xref:module-03-security-and-sovereignty.adoc#supplementary-modules[the optional regional policies] in Module 3.
+Proceed to xref:conclusion.adoc[the conclusion].

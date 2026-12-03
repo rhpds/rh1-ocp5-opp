@@ -25,9 +25,10 @@ Throughout this lab, you:
 === Security and Sovereignty
 
 * Confirmed patient-portal was already running on local-cluster and aws-us
-* Wrote an RHACM policy for that application and an RHACS runtime rule for the same namespace
-* Attested the nodes and the frontend with Zero Trust Workload Identity Manager
-* Issued a TLS certificate for the frontend Service and rotated it
+* Attested the nodes, then the frontend on those nodes, with Zero Trust Workload Identity Manager
+* Enforced TLS on the frontend route and rotated the service certificate
+* Enforced an RHACS runtime behavior policy on that workload and verified the policy object and the pod kill
+* Applied an RHACM policy for that application on both clusters and verified it was compliant
 
 === Extra
 
