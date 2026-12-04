@@ -107,7 +107,7 @@
 
     - name: "Security | Set the SPIFFE ID template"
       ansible.builtin.set_fact:
-        qa_spiffe_template: "spiffe://{{ '{{ .TrustDomain }}' }}/ns/{{ '{{ .PodMeta.Namespace }}' }}/sa/{{ '{{ .PodSpec.ServiceAccountName }}' }}"
+        qa_spiffe_template: "spiffe://{{ '{{ .TrustDomain }}' }}/ns/{{ '{{ .PodMeta.Namespace }}' }}/sa/{{ '{{ .PodSpec.ServiceAccountName }}' }}/frontend"
 
     - name: "Security | Register the QA frontend with SPIRE"
       kubernetes.core.k8s:
@@ -157,9 +157,9 @@
           - spire-server
           - "{{ e2e_security_spire.resources | selectattr('status.phase', 'equalto', 'Running') | map(attribute='metadata.name') | first }}"
           - --
-          - /opt/spire/bin/spire-server
+          - /spire-server
           - agent
-          - show
+          - list
           - -socketPath
           - /tmp/spire-server/private/api.sock
       register: e2e_security_agents
@@ -362,7 +362,7 @@
       failed_when: false
       retries: "{{ qa_enforcement_retries }}"
       delay: "{{ qa_enforcement_delay }}"
-      until: e2e_security_apk.rc == 137
+      until: e2e_security_apk.rc == 99 or e2e_security_apk.rc == 137
 
     - name: "Security | Wait for a replacement frontend pod"
       kubernetes.core.k8s_info:

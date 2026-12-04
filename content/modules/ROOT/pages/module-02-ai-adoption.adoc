@@ -1,6 +1,5 @@
 [[ai-adoption]]
 = AI Adoption
-:page-toclevels: 3
 
 This module is the OpenShift 5 paths for the agentic features. Work through the three sections in order.
 

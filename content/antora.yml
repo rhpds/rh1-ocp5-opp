@@ -6,7 +6,8 @@ nav:
 
 asciidoc:
   attributes:
-    # page-toclevels: -1               # <- This will remove the TOC that appear in the right sidebar at wider resolutions
+    # On-page Contents: only level-1 headings (==). -1 hides the sidebar TOC.
+    page-toclevels: 1
     lab_name: "LB1066: OpenShift 5 for Virtualization, AI, and Sovereignty"
     release-version: master
     experimental: true

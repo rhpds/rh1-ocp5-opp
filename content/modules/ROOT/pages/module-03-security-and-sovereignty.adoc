@@ -43,41 +43,35 @@ If a context name differs, run `oc config get-contexts` and use the context for 
 ZTWIM is already installed. Attestation starts at the node. Each SPIRE agent proves the node it runs on with a Kubernetes projected service account token. The server checks that token and issues an agent SVID. The SPIFFE ID contains `k8s_psat`. A workload on that node can be attested only after this step succeeds.
 
 .Procedure
-. Confirm the node attestor is enabled:
+. Confirm the node attestor is enabled and the agents are ready:
 +
 [source,role="execute"]
 ----
-oc get spireagent cluster -n zero-trust-workload-identity-manager -o yaml
+oc get spireagent cluster -n zero-trust-workload-identity-manager -o jsonpath='k8sPSATEnabled={.spec.nodeAttestor.k8sPSATEnabled}{"\n"}k8sEnabled={.spec.workloadAttestors.k8sEnabled}{"\n"}{range .status.conditions[?(@.type=="Ready")]}{.type}={.status} {.message}{"\n"}{end}{range .status.conditions[?(@.type=="DaemonSetAvailable")]}{.type}={.status} {.message}{"\n"}{end}'
 ----
 +
-`nodeAttestor.k8sPSATEnabled` is `true`. `workloadAttestors.k8sEnabled` is `true`. This section uses the node attestor. The next section uses the workload attestor.
-. List the nodes SPIRE has attested:
+`k8sPSATEnabled` is `true`. `k8sEnabled` is `true`. `Ready` is `True`, and `DaemonSetAvailable` reports the `spire-agent` pods ready. This section uses the node attestor. The next section uses the workload attestor.
+. List the nodes SPIRE has attested, then show the selectors for one of them. The server binary in this image is `/spire-server`. `agent list` prints every attested node. `agent show` prints the selectors for one SPIFFE ID:
 +
 [source,role="execute"]
 ----
 SPIRE_POD=$(oc get pod -n zero-trust-workload-identity-manager -l app.kubernetes.io/name=spire-server -o jsonpath='{.items[0].metadata.name}')
 oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- \
-  /opt/spire/bin/spire-server agent show -socketPath /tmp/spire-server/private/api.sock
+  /spire-server agent list -socketPath /tmp/spire-server/private/api.sock
+AGENT_ID=$(oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- \
+  /spire-server agent list -socketPath /tmp/spire-server/private/api.sock -output json \
+  | jq -r '.agents[0] | "spiffe://\(.id.trust_domain)\(.id.path)"')
+echo "$AGENT_ID"
+oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- \
+  /spire-server agent show -socketPath /tmp/spire-server/private/api.sock -spiffeID "$AGENT_ID"
 ----
 +
-Each block is one node. Copy one `SPIFFE ID`. It looks like `spiffe://<trust-domain>/spire/agent/k8s_psat/cluster/<node uid>`. The selectors include `k8s_psat:cluster` and the node name.
+`agent list` prints one block per node. The SPIFFE ID looks like `spiffe://<trust-domain>/spire/agent/k8s_psat/cluster/<node uid>`. `agent show` adds the selectors. Look for `k8s_psat:agent_node_name` and `k8s_psat:cluster:cluster`.
 
 === Verify
 
-* `agent show` lists a SPIFFE ID containing `k8s_psat` for the nodes in this cluster
-* Each entry has a selector for the node name
-
-[NOTE]
-====
-If `agent show` cannot open the socket, read the path from the server config and rerun the command with that path:
-
-[source,role="execute"]
-----
-oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- \
-  grep socket_path /opt/spire/config/server.conf
-----
-====
-
+* `agent list` prints a SPIFFE ID containing `k8s_psat` for the nodes in this cluster
+* `agent show` prints `k8s_psat:agent_node_name` and `k8s_psat:cluster:cluster`
 
 [[workload-identity]]
 == Attest the workload on that node
@@ -115,7 +109,7 @@ spec:
   podSelector:
     matchLabels:
       app: frontend
-  spiffeIDTemplate: 'spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}'
+  spiffeIDTemplate: 'spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}/frontend'
 EOF
 ----
 +
@@ -123,33 +117,22 @@ EOF
 +
 [source,role="execute"]
 ----
+FRONTEND_UID=$(oc --context local-cluster get pod -n patient-portal -l app=frontend,pod-template-hash -o jsonpath='{.items[0].metadata.uid}')
+echo "$FRONTEND_UID"
 oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- \
-  /opt/spire/bin/spire-server entry show \
+  /spire-server entry show \
   -socketPath /tmp/spire-server/private/api.sock \
-  -selector k8s:ns:patient-portal
+  -selector "k8s:pod-uid:${FRONTEND_UID}"
 ----
 +
-The selectors include `k8s:ns:patient-portal`, `k8s:sa:default`, and the frontend pod label. `Parent ID` is one of the agent SPIFFE IDs from the node list. That parent is the attested node. A pod receives this identity only when it is running on a node SPIRE has already attested and its labels match this entry. The pod labeled `app=unattested` does not match, so ZTWIM does not issue it a certificate.
-. Give the attested frontend a certificate on disk, and start a second pod that does not match the registration. SPIFFE Helper writes the certificate only when ZTWIM attests the pod:
+The SPIFFE ID ends in `/frontend`. The selector is `k8s:pod-uid` for that frontend pod. `Parent ID` is one of the agent SPIFFE IDs from the node list, and `X509-SVID TTL` is `3600`. ZTWIM also keeps a fallback registration for every other pod. That fallback identity stops at the service account. The `/frontend` suffix is what this registration adds.
+. Fetch a certificate for the frontend identity, and fetch one for a pod that does not match the registration. The operator publishes the SPIRE agent image. An init container uses that image to call the Workload API through the CSI socket and writes `svid.0.pem`, `svid.0.key`, and `bundle.0.pem`:
 +
 [source,role="execute"]
 ----
-HELPER_IMAGE=$(oc get csv -n zero-trust-workload-identity-manager -o json | jq -r '[.items[].spec.relatedImages[]?.image | select(test("spiffe-helper"))][0]')
-echo "SPIFFE Helper image: ${HELPER_IMAGE}"
+AGENT_IMAGE=$(oc get csv -n zero-trust-workload-identity-manager -o json | jq -r '.items[] | select(.metadata.name|startswith("zero-trust-workload-identity-manager.")) | .spec.relatedImages[] | select(.name=="spire-agent") | .image')
+echo "SPIRE agent image: ${AGENT_IMAGE}"
 oc --context local-cluster apply -f - <<EOF
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: spiffe-helper
-  namespace: patient-portal
-data:
-  helper.conf: |
-    agent_address = "/spiffe-workload-api/spire-agent.sock"
-    cert_dir = "/opt/spiffe-certs"
-    svid_file_name = "svid.pem"
-    svid_key_file_name = "svid.key"
-    svid_bundle_file_name = "svid_bundle.pem"
----
 apiVersion: v1
 kind: Pod
 metadata:
@@ -159,27 +142,27 @@ metadata:
     app: frontend
 spec:
   serviceAccountName: default
+  securityContext:
+    runAsUser: 1000
+    runAsNonRoot: true
+  initContainers:
+  - name: fetch-svid
+    image: ${AGENT_IMAGE}
+    command: ["/spire-agent", "api", "fetch", "x509", "-socketPath", "/spiffe-workload-api/spire-agent.sock", "-write", "/opt/spiffe-certs"]
+    volumeMounts:
+    - name: spiffe-workload-api
+      mountPath: /spiffe-workload-api
+      readOnly: true
+    - name: spiffe-certs
+      mountPath: /opt/spiffe-certs
   containers:
   - name: identity
     image: registry.redhat.io/ubi9/ubi:latest
     command: ["sleep", "infinity"]
     volumeMounts:
-    - name: spiffe-workload-api
-      mountPath: /spiffe-workload-api
-      readOnly: true
     - name: spiffe-certs
       mountPath: /opt/spiffe-certs
-  - name: spiffe-helper
-    image: ${HELPER_IMAGE}
-    args: ["-config", "/etc/spiffe-helper/helper.conf"]
-    volumeMounts:
-    - name: spiffe-workload-api
-      mountPath: /spiffe-workload-api
       readOnly: true
-    - name: spiffe-certs
-      mountPath: /opt/spiffe-certs
-    - name: spiffe-helper
-      mountPath: /etc/spiffe-helper
   volumes:
   - name: spiffe-workload-api
     csi:
@@ -187,9 +170,6 @@ spec:
       readOnly: true
   - name: spiffe-certs
     emptyDir: {}
-  - name: spiffe-helper
-    configMap:
-      name: spiffe-helper
 ---
 apiVersion: v1
 kind: Pod
@@ -200,6 +180,19 @@ metadata:
     app: unattested
 spec:
   serviceAccountName: default
+  securityContext:
+    runAsUser: 1000
+    runAsNonRoot: true
+  initContainers:
+  - name: fetch-svid
+    image: ${AGENT_IMAGE}
+    command: ["/spire-agent", "api", "fetch", "x509", "-socketPath", "/spiffe-workload-api/spire-agent.sock", "-write", "/opt/spiffe-certs"]
+    volumeMounts:
+    - name: spiffe-workload-api
+      mountPath: /spiffe-workload-api
+      readOnly: true
+    - name: spiffe-certs
+      mountPath: /opt/spiffe-certs
   containers:
   - name: identity
     image: registry.redhat.io/ubi9/ubi:latest
@@ -207,17 +200,7 @@ spec:
     volumeMounts:
     - name: spiffe-certs
       mountPath: /opt/spiffe-certs
-  - name: spiffe-helper
-    image: ${HELPER_IMAGE}
-    args: ["-config", "/etc/spiffe-helper/helper.conf"]
-    volumeMounts:
-    - name: spiffe-workload-api
-      mountPath: /spiffe-workload-api
       readOnly: true
-    - name: spiffe-certs
-      mountPath: /opt/spiffe-certs
-    - name: spiffe-helper
-      mountPath: /etc/spiffe-helper
   volumes:
   - name: spiffe-workload-api
     csi:
@@ -225,52 +208,55 @@ spec:
       readOnly: true
   - name: spiffe-certs
     emptyDir: {}
-  - name: spiffe-helper
-    configMap:
-      name: spiffe-helper
 EOF
-oc --context local-cluster wait --for=condition=Ready pod/patient-portal-identity -n patient-portal --timeout=180s || true
+oc --context local-cluster wait --for=condition=Ready pod/patient-portal-identity -n patient-portal --timeout=180s
+oc --context local-cluster wait --for=condition=Ready pod/patient-portal-unattested -n patient-portal --timeout=180s
 ----
 +
-. On the attested pod, require a client certificate and talk to that listener from the same workload. The call with the SVID succeeds. The call without it fails:
+. Read the certificate URI on each pod. The frontend URI ends in `/frontend`. The other pod's URI stops at `sa/default`:
 +
 [source,role="execute"]
 ----
 oc --context local-cluster exec -n patient-portal patient-portal-identity -c identity -- \
-  bash -c 'for i in $(seq 1 30); do [ -f /opt/spiffe-certs/svid.pem ] && break; sleep 2; done; ls -l /opt/spiffe-certs'
-oc --context local-cluster exec -n patient-portal patient-portal-identity -c identity -- \
-  bash -c 'openssl s_server -accept 8443 -cert /opt/spiffe-certs/svid.pem -key /opt/spiffe-certs/svid.key -CAfile /opt/spiffe-certs/svid_bundle.pem -Verify 1 >/tmp/tls.log 2>&1 & sleep 1; echo | openssl s_client -connect 127.0.0.1:8443 -cert /opt/spiffe-certs/svid.pem -key /opt/spiffe-certs/svid.key -CAfile /opt/spiffe-certs/svid_bundle.pem -quiet; echo "--- no client certificate ---"; echo | openssl s_client -connect 127.0.0.1:8443 -CAfile /opt/spiffe-certs/svid_bundle.pem || true'
-----
-+
-. Confirm the unattested pod never receives a certificate:
-+
-[source,role="execute"]
-----
+  openssl x509 -in /opt/spiffe-certs/svid.0.pem -noout -ext subjectAltName
 oc --context local-cluster exec -n patient-portal patient-portal-unattested -c identity -- \
-  bash -c 'sleep 10; ls /opt/spiffe-certs || true'
-oc --context local-cluster logs -n patient-portal patient-portal-unattested -c spiffe-helper --tail=20 || true
+  openssl x509 -in /opt/spiffe-certs/svid.0.pem -noout -ext subjectAltName
+----
++
+. On the attested pod, require a client certificate and talk to that listener from the same workload. The call with the SVID succeeds. The call without it fails. `sleep` keeps the server running until both clients finish, because `openssl s_server` exits when its input closes:
++
+[source,role="execute"]
+----
+oc --context local-cluster exec -n patient-portal patient-portal-identity -c identity -- bash -c '
+sleep 20 | openssl s_server -accept 8443 \
+  -cert /opt/spiffe-certs/svid.0.pem \
+  -key /opt/spiffe-certs/svid.0.key \
+  -CAfile /opt/spiffe-certs/bundle.0.pem \
+  -Verify 1 >/tmp/tls.log 2>&1 &
+for i in $(seq 1 30); do grep -q "^ACCEPT$" /tmp/tls.log && break; sleep 0.2; done
+echo "=== with client certificate ==="
+echo | openssl s_client -connect 127.0.0.1:8443 \
+  -cert /opt/spiffe-certs/svid.0.pem \
+  -key /opt/spiffe-certs/svid.0.key \
+  -CAfile /opt/spiffe-certs/bundle.0.pem -brief
+echo "=== no client certificate ==="
+echo | openssl s_client -connect 127.0.0.1:8443 \
+  -CAfile /opt/spiffe-certs/bundle.0.pem -brief || true
+'
 ----
 
 === Verify
 
-* `agent show` lists a SPIFFE ID containing `k8s_psat` for the nodes in this cluster
-* `entry show` for `k8s:ns:patient-portal` lists the frontend selectors
-* The workload `Parent ID` matches an attested node from `agent show`
-* The attested pod has `svid.pem`, and mutual TLS to `127.0.0.1:8443` with that certificate succeeds
-* The same listener rejects a client that does not present the certificate
-* `patient-portal-unattested` has no `svid.pem`. Its helper log says the workload was not issued an identity
+* `agent list` prints a SPIFFE ID containing `k8s_psat` for the nodes in this cluster
+* `entry show` for the frontend pod UID lists a SPIFFE ID ending in `/frontend`, selector `k8s:pod-uid`, and a `Parent ID` from `agent list`
+* `patient-portal-identity` has `svid.0.pem`, and its URI ends in `/frontend`
+* Mutual TLS to `127.0.0.1:8443` with that certificate prints `Verification: OK`
+* The same listener returns `certificate required` when the client presents no certificate
+* `patient-portal-unattested` has a certificate whose URI stops at `sa/default`
 
 [NOTE]
 ====
-If `agent show` cannot open the socket, read the path from the server config and rerun the command with that path:
-
-[source,role="execute"]
-----
-oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- \
-  grep socket_path /opt/spire/config/server.conf
-----
-
-If `HELPER_IMAGE` is empty, or either pod stays in `ContainerCreating` because `csi.spiffe.io` is not on the node, keep the `ClusterSPIFFEID` and the entry you already listed. The node attestation and the workload registration are still in SPIRE. The next section puts TLS on the frontend route. Plain traffic to the frontend on port 8080 stays available until that route redirects it, because this application does not require the SVID.
+If either pod stays in `Init:0/1` or `ContainerCreating`, run `oc --context local-cluster describe pod patient-portal-identity -n patient-portal` and `oc --context local-cluster logs -n patient-portal patient-portal-identity -c fetch-svid`. The node attestation and the workload registration are still in SPIRE. The next section puts TLS on the frontend route. Plain traffic to the frontend on port 8080 stays available until that route redirects it, because this application does not require the SVID.
 ====
 
 [[application-certificates]]
@@ -342,7 +328,7 @@ If `frontend-service` or `frontend-patient-route` is not on `local-cluster`, run
 
 The frontend you just attested is the workload this policy describes. Two checks belong on it.
 
-* *Same workload.* The SPIFFE entry allows only namespace `patient-portal`, service account `default`, and the label `app=frontend`. A pod that does not match does not get the identity.
+* *Same workload.* The SPIFFE entry for this registration matches namespace `patient-portal`, service account `default`, and the label `app=frontend`. Its SPIFFE ID ends in `/frontend`.
 * *Behavior.* RHACS watches that namespace at runtime. If `apk` runs in a pod in `patient-portal`, RHACS kills the pod.
 
 Confirm the identity still matches the running frontend, then apply the behavior policy and prove it.
@@ -360,9 +346,9 @@ oc --context local-cluster get clusterspiffeid patient-portal-frontend -o jsonpa
 
 === Verify
 
-* The running pods are on a node SPIRE listed in `agent show`, and their label is `app=frontend`
+* The deployment pods and `patient-portal-identity` are listed. Both have label `app=frontend`
 * `pod` includes `app:frontend` and `namespace` includes `patient-portal`
-* The pod labeled `app=unattested` is not in this list, and it still has no `svid.pem`
+* `patient-portal-unattested` is absent from this list. Its certificate URI stops at `sa/default`
 
 
 [[use-policy-as-code-block-anomalous-runtime]]
@@ -472,14 +458,14 @@ oc get events -n patient-portal -w
 +
 [source,sh,role=execute]
 ----
-POD=$(oc get pod -n patient-portal -l app=frontend -o jsonpath="{.items[0].metadata.name}")
+POD=$(oc get pod -n patient-portal -l app=frontend,pod-template-hash -o jsonpath='{.items[0].metadata.name}')
 oc exec -n patient-portal $POD -i --tty -- /bin/sh
 ----
 +
 .Sample output
 [source,bash]
 ----
-[demo-user@bastion ~]$ POD=$(oc get pod -n patient-portal -l app=frontend -o jsonpath="{.items[0].metadata.name}")
+[demo-user@bastion ~]$ POD=$(oc get pod -n patient-portal -l app=frontend,pod-template-hash -o jsonpath='{.items[0].metadata.name}')
 oc exec -n patient-portal $POD -i --tty -- /bin/sh
 /home/fritz $
 ----
@@ -516,7 +502,7 @@ LAST SEEN   TYPE      REASON                 OBJECT                           ME
 49s         Normal    Created                pod/frontend-8667d5c56b-s6dph    Created container frontend
 49s         Normal    Started                pod/frontend-8667d5c56b-s6dph    Started container frontend
 50s         Normal    SuccessfulCreate       replicaset/frontend-8667d5c56b   Created pod: frontend-8667d5c56b-s6dph
-50s         Warning   StackRox enforcement   deployment/frontend              A pod (frontend-8667d5c56b-f9fcj) violated StackRox policy "Alpine Linux Package Manager Execution - Enforce" and was killed
+50s         Warning   StackRox enforcement   deployment/frontend              A pod (frontend-8667d5c56b-f9fcj) violated StackRox policy "Alpine Linux Package Manager Execution - Patient-Portal Enforcement" and was killed
 ----
 +
 NOTE: After a few seconds, you can see the pod is deleted and recreated. In your tmux shell pane, note that your shell session has terminated and that you are returned to the Bastion VM command line.
@@ -586,10 +572,18 @@ The node is attested, the frontend on that node is attested, the route redirects
 +
 image::02-rhacm-yaml.png[RHACM Import YAML interface,link=self,window=blank,width=100%]
 +
-. Paste this policy and click *Create*. It starts in `inform` so you can see the result before anything changes.
+. Paste this policy and click *Create*. It starts in `inform` so you can see the result before anything changes. The `policies` namespace is already bound to the `managed` cluster set, which contains `aws-us`. `local-cluster` is a member of the `default` set. The `global` binding makes both clusters eligible for the placement.
 +
 [source,role="execute"]
 ----
+apiVersion: cluster.open-cluster-management.io/v1beta2
+kind: ManagedClusterSetBinding
+metadata:
+  name: global
+  namespace: policies
+spec:
+  clusterSet: global
+---
 apiVersion: policy.open-cluster-management.io/v1
 kind: Policy
 metadata:
@@ -723,7 +717,7 @@ On OpenShift 5 that boundary is policy. You codify it, target it at the clusters
 You started at the node and climbed to the fleet.
 
 * The node proved itself. SPIRE listed an agent identity containing `k8s_psat`.
-* The patient-portal frontend on that node received a workload identity. The pod labeled `app=unattested` did not.
+* The patient-portal frontend received a workload identity ending in `/frontend`. The pod labeled `app=unattested` received the fallback identity, which stops at the service account.
 * `frontend-patient-route` redirects HTTP to HTTPS, and the service certificate serial changed when you rotated it.
 * The RHACS behavior policy existed, with runtime enforcement, before `apk update` ran. RHACS killed the pod, and a replacement came back.
 * `policy-patient-portal` is `enforce`. `local-cluster` and `aws-us` are `Compliant`, and `patient-portal-frontend` exists on both.

@@ -1,6 +1,20 @@
 ---
 # Hub policy for the QA namespace. qa_policy_action is inform or enforce.
 # Placement is local-cluster only, so aws-us is not modified.
+# The policies namespace is bound to the managed set. local-cluster is in the
+# default set, so the global binding is what makes that cluster eligible.
+
+- name: "Security | Bind the global cluster set into policies"
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: cluster.open-cluster-management.io/v1beta2
+      kind: ManagedClusterSetBinding
+      metadata:
+        name: global
+        namespace: policies
+      spec:
+        clusterSet: global
 
 - name: "Security | Apply QA policy ({{ qa_policy_action }})"
   kubernetes.core.k8s:
@@ -69,6 +83,8 @@
         name: qa-e2e-placement-patient-portal
         namespace: policies
       spec:
+        clusterSets:
+          - global
         predicates:
           - requiredClusterSelector:
               labelSelector:
