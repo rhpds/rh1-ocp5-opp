@@ -260,22 +260,39 @@ deploy_insecure_apps() {
     done
     return 0
   fi
-  while IFS= read -r file; do
-    for ctx in "${CONTEXTS[@]}"; do
-      context_exists "$ctx" || continue
-      if oc_ctx "$ctx" apply -f "$file" >/dev/null; then
-        applied=$((applied + 1))
-      else
-        failed_files=$((failed_files + 1))
-        warn "Apply failed on ${ctx}: ${file#${manifest_root}/}"
-      fi
+  # Namespace manifests live in -namespaces/. A C-locale sort would apply
+  # that directory first because of the leading hyphen. The bastion locale
+  # ignores punctuation, so workloads were applied before their namespaces
+  # existed and oc returned "namespaces ... not found".
+  apply_files() {
+    local file ctx
+    while IFS= read -r file; do
+      [[ -n "$file" ]] || continue
+      for ctx in "${CONTEXTS[@]}"; do
+        context_exists "$ctx" || continue
+        if oc_ctx "$ctx" apply -f "$file" >/dev/null; then
+          applied=$((applied + 1))
+        else
+          failed_files=$((failed_files + 1))
+          warn "Apply failed on ${ctx}: ${file#${manifest_root}/}"
+        fi
+      done
     done
-  done < <(find "$manifest_root" \( -name '*.yaml' -o -name '*.yml' \) -type f \
+  }
+
+  if [[ -d "${manifest_root}/-namespaces" ]]; then
+    apply_files < <(find "${manifest_root}/-namespaces" \( -name '*.yaml' -o -name '*.yml' \) -type f \
+      ! -name '* copy.yaml' \
+      ! -name '* copy.yml' \
+      | LC_ALL=C sort)
+  fi
+  apply_files < <(find "$manifest_root" \( -name '*.yaml' -o -name '*.yml' \) -type f \
+    ! -path '*/-namespaces/*' \
     ! -path '*/emojivoto/*' \
     ! -name '*emojivoto*' \
     ! -name '* copy.yaml' \
     ! -name '* copy.yml' \
-    | sort)
+    | LC_ALL=C sort)
   log "Applied insecure application manifests (${applied} succeeded, ${failed_files} failed)"
   for ctx in "${CONTEXTS[@]}"; do
     context_exists "$ctx" || continue
