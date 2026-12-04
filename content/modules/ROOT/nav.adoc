@@ -7,12 +7,11 @@
 ** xref:index.adoc#whats-next[What Is Next]
 
 * xref:module-01-virtualization.adoc[1. Virtualization]
-** xref:module-01-virtualization.adoc#multi-env-clusters[Multi-environment OCP Cluster and Virtual Machine Creation and Management]
 ** xref:module-01-virtualization.adoc#multi-env-workloads[Multi-environment Workload Creation, Management, and Observability]
-** xref:module-01-virtualization.adoc#virtual-migration-toolkit[Virtual Migration Toolkit]
 ** xref:module-01-virtualization.adoc#rhel10-template[Apply the Red Hat Enterprise Linux 10 Virtual Machine]
 ** xref:module-01-virtualization.adoc#virt-workload-compliance[Compliance for the Virtualization Workload]
 ** xref:module-01-virtualization.adoc#virt-workload-vulnerabilities[Vulnerability Management for the Virtual Machine]
+** xref:module-01-virtualization.adoc#virtual-migration-toolkit[Virtual Migration Toolkit]
 ** xref:module-01-virtualization.adoc#virtualization-takeaways[Virtualization Takeaways]
 
 * xref:module-02-ai-adoption.adoc[2. AI Adoption]

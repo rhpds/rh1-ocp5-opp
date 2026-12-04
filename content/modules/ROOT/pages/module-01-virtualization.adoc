@@ -6,6 +6,7 @@ Most enterprise workloads still run as virtual machines. OpenShift Virtualizatio
 
 The savings come from the second stack you no longer have to keep. A dedicated hypervisor platform has its own licenses, management tools, and operating skills. The virtual machine on OpenShift uses the workers, the fleet control plane, and the security tooling you already pay for. One platform carries the workload you are modernizing and the containers and AI applications you build next.
 
+[[multi-env-workloads]]
 == Multi-environment Workload Creation, Management, and Observability
 
 It should be straightforward to create and manage virtual machines, containers, and AI workloads where and how you want.
@@ -16,8 +17,8 @@ Red Hat Advanced Cluster Management for Kubernetes (RHACM) lets you see those wo
 === Create the VM workload with OpenShift Lightspeed
 
 .Procedure
-. In the OpenShift console, from the top-left dropdown menu, open *Fleet Virtualization*.
-. Open *OpenShift Lightspeed* from the console masthead on the bottom right side of the screen.
+. In the OpenShift console, open the perspective menu at the top of the navigation and select *Fleet virtualization*.
+. Open *OpenShift Lightspeed* from the button at the bottom right of the console.
 . Paste this prompt:
 +
 [source,role="execute"]
@@ -40,11 +41,11 @@ Expected output is the virtual machine you just created. Status should be `Runni
 
 ----
 [lab-user@bastion rh1-ocp5-opp]$ oc get vm -A
-NAMESPACE   NAME           AGE   STATUS         READY
-default     rhel9-lab-vm   22s   Running   False
+NAMESPACE   NAME           AGE   STATUS    READY
+default     rhel9-lab-vm   22s   Running   True
 ----
 
-* `rhel9-lab-vm` exists and is Running
+* `rhel9-lab-vm` exists, STATUS is `Running`, and READY is `True`
 
 If `rhel9-lab-vm` is missing, or Lightspeed only described the steps, create it from the template.
 
@@ -54,30 +55,22 @@ If `rhel9-lab-vm` is missing, or Lightspeed only described the steps, create it 
 If you have a virtual machine that is already running, skip this procedure.
 
 .Procedure
-. Open the perspective menu and select *Fleet Virtualization*.
-+
-image::08-dropdown-menu.png[Fleet Virtualization in the perspective menu,link=self,window=blank,width=100%]
-+
-. Click *Create* and select *From template*.
-+
-image::09-create-menu.png[Create menu with From template,link=self,window=blank,width=100%]
-+
-. If the wizard asks for a cluster, select *local-cluster*.
-. Under the default templates, select *Red Hat Enterprise Linux 9 VM*.
-+
-image::10-template-menu.png[Red Hat Enterprise Linux 9 VM template,link=self,window=blank,width=100%]
-+
-. For *Virtual machine name*, enter:
+. Open the perspective menu and select *Fleet virtualization*.
+. On *VirtualMachines*, click *Create VirtualMachine*.
+. Select *Create from Template*.
+. For *Name*, enter:
 +
 [source,role="execute"]
 ----
 rhel9-lab-vm
 ----
 +
-. Leave disk size and disk source at the defaults.
-. Click *Quick create Virtual Machine* and wait until creation finishes. You should see the live console and the virtual machine stats.
-+
-image::12-vm-finish.png[Virtual machine console after creation,link=self,window=blank,width=100%]
+. Confirm *Location* is cluster *local-cluster* and project *default*. Use *Edit VM creation location* if it is not.
+. Click *Next*.
+. Select the template `rhel9-server-small`. The operating system line is *Red Hat Enterprise Linux 9.0 or higher*.
+. Click *Next*. Leave the *Storage*, *Network*, and other customization tabs at the defaults.
+. Click *Next*. Leave *Start this VirtualMachine after creation* selected.
+. Click *Create VirtualMachine* and wait until the virtual machine is Running.
 
 [discrete]
 === Verify
@@ -91,8 +84,8 @@ Expected output is the virtual machine you just created. Status should be `Runni
 
 ----
 [lab-user@bastion rh1-ocp5-opp]$ oc get vm -A
-NAMESPACE   NAME           AGE   STATUS         READY
-default     rhel9-lab-vm   22s   Running   False
+NAMESPACE   NAME           AGE   STATUS    READY
+default     rhel9-lab-vm   22s   Running   True
 ----
 
 [[rhel10-template]]
@@ -125,17 +118,20 @@ oc apply -f setup/rhel10-lab-vm.yaml
 oc get vm rhel10-lab-vm -n rhel-webserver
 ----
 
-* `rhel10-lab-vm` is Running in `rhel-webserver`
+Expected output:
+
+----
+NAME            AGE   STATUS    READY
+rhel10-lab-vm   22s   Running   True
+----
+
+* `rhel10-lab-vm` is Running in `rhel-webserver`, and READY is `True`
 
 [[virt-workload-compliance]]
 
 == Compliance for the virtualization workload
 
-Time to check on the compliance of the virtual machine workload.
-
-with RHACS and the the Compliance Operator you canscan the virtual machine workload against the CIS Red Hat OpenShift Virtual Machine Extension Benchmark. `ocp4-cis-vm-extension` checks the virtualization service and `ocp4-cis-vm-extension-node` checks the nodes that run virtual machines.
-
-Here, scan the hub that runs the virtual machines.
+Scan the hub cluster that runs the virtual machines. RHACS shows the Compliance Operator results for the CIS Red Hat OpenShift Virtual Machine Extension Benchmark. `ocp4-cis-vm-extension` checks the virtualization service and `ocp4-cis-vm-extension-node` checks the nodes that run virtual machines.
 
 .Procedure
 . Open the *Advanced Cluster Security* tab.
@@ -193,21 +189,22 @@ Compliance? Check.
 
 Vulnerabilities? Let's do it.
 
-Since that first boot of `rhel10-lab-vm` starts the RHACS 5.0 guest agent. RHACS will then index the packages that agent reports. You can read the results in the RHACS console, or, ask OpenShift Lightspeed for the same findings.
+The first boot of `rhel10-lab-vm` registers the guest and starts the RHACS 5.0 guest agent. RHACS indexes the packages that agent reports. Read the results in the RHACS console, or ask OpenShift Lightspeed for the same findings.
 
 [discrete]
 === Review vulnerabilities in RHACS
 
 .Procedure
-. In the *Advanced Cluster Security* tab, go to *Vulnerability Management* -> *Virtual machine CVEs*.
-. Open the *Virtual machines* view.
+. In the *Advanced Cluster Security* tab, go to *Vulnerability Management* -> *Results*.
+. Select *Virtual Machines*.
+. Click the *Virtual Machines* toggle. The page opens on the CVE list, and this toggle switches it to the virtual machine list.
 . Open `rhel10-lab-vm`. Stay on the *Vulnerabilities* tab.
 +
-If `rhel10-lab-vm` is not listed yet, first boot is still starting the guest agent. Wait a few minutes and refresh this page. Leave the virtual machine running.
+If `rhel10-lab-vm` shows `0` scanned components, first boot is still registering the guest and starting the guest agent. Wait a few minutes and refresh this page. Leave the virtual machine running. A completed scan shows scanned components and a scan time.
 +
-`rhel9-lab-vm` has no RHACS 5.0 guest agent, so it does not appear here with findings.
+`rhel9-lab-vm` is listed too, with `0` scanned components and no CVEs. It has no RHACS 5.0 guest agent and is not registered with Red Hat.
 +
-. For one vulnerability, note the severity, the affected package, and any fix version.
+. Expand one finding. Note the severity, the affected package, and the fix version when one is listed.
 
 [discrete]
 === Ask OpenShift Lightspeed to query RHACS
@@ -233,7 +230,7 @@ If Lightspeed cannot reach RHACS, keep the console results from the previous pro
 [discrete]
 === Verify
 
-* You opened `rhel10-lab-vm` on *Vulnerability Management* -> *Virtual machine CVEs*, on the *Vulnerabilities* tab
+* You opened `rhel10-lab-vm` from *Vulnerability Management* -> *Results* -> *Virtual Machines*, on the *Vulnerabilities* tab
 * You can name one finding: the severity, the affected package, and any fix version
 * `rhel10-lab-vm` is still Running
 
@@ -241,26 +238,19 @@ If Lightspeed cannot reach RHACS, keep the console results from the previous pro
 
 == Virtual migration toolkit
 
-The Migration Toolkit for Virtualization is the product that moves an existing virtual machine onto OpenShift Virtualization. This environment has no VMware or remote OpenShift source to migrate from, so that wizard is not available here. The same outcome is a Red Hat Enterprise Linux virtual machine on this cluster. Create that workload with OpenShift Lightspeed. If Lightspeed does not leave the machine running, create the same machine from the Red Hat Enterprise Linux 9 template.
+The Migration Toolkit for Virtualization is not installed here. In *Fleet virtualization*, the *Migration statuses* card says *Migration Toolkit not installed*, so there is no migration wizard and no VMware or remote OpenShift source to migrate from.
 
-Name the virtual machine `rhel9-lab-vm`. This environment starts with no virtual machines. You create this one.
-
-By the end of this exercise, you will:
-
-* Ask OpenShift Lightspeed to create `rhel9-lab-vm`
-* Create that same virtual machine from a template when Lightspeed does not
-* Leave `rhel9-lab-vm` running
+The Red Hat Enterprise Linux virtual machine you already created is the workload on this cluster. Leave `rhel9-lab-vm` running.
 
 [[virtualization-takeaways]]
 == Virtualization takeaways
 
-* *Place the cluster* -- Use RHACM to create and label an OpenShift cluster so later workloads land in the right region.
-* *Create the virtual machine* -- Ask OpenShift Lightspeed for `rhel9-lab-vm`. If that does not leave a running machine, create the same machine from the Red Hat Enterprise Linux 9 template.
+* *Create the virtual machine* -- Ask OpenShift Lightspeed for `rhel9-lab-vm`. If that does not leave a running machine, create the same machine from the `rhel9-server-small` template in *Fleet virtualization*.
 * *Apply the RHEL 10 virtual machine* -- Apply `setup/rhel10-lab-vm.yaml` so `rhel10-lab-vm` runs in the `rhel-webserver` project. First boot registers the guest, starts the RHACS 5.0 guest agent, and updates packages.
 * *Check the host* -- The Compliance Operator collects the OpenShift Virtualization scan, and RHACS shows whether the cluster that runs the virtual machines meets `ocp4-cis-vm-extension`.
-* *Check the guest* -- RHACS lists vulnerabilities for `rhel10-lab-vm`. OpenShift Lightspeed can ask RHACS for those same findings.
+* *Check the guest* -- In RHACS, open *Vulnerability Management* -> *Results* -> *Virtual Machines*. `rhel10-lab-vm` has scanned packages and CVEs. OpenShift Lightspeed can ask RHACS for those same findings.
 
 [.text-center]
 image::https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjExaHNuaGJoenozbDg5dnZ6eXNwbmluazg2MDM3c2doMHRybnV0YnJ6bSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/VhWVAa7rUtT3xKX6Cd/giphy.gif[Celebration, width=400, link=self, window=blank]
 
-Proceed to xref:module-02-ai-adoption.adoc[Module 2: AI Adoption]. The EMEA cluster keeps provisioning in the background. You will use it in Module 3.
+Proceed to xref:module-02-ai-adoption.adoc[Module 2: AI Adoption].
