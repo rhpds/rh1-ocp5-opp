@@ -1,0 +1,478 @@
+# RHACS MCP server for OpenShift Lightspeed.
+# Lightspeed sends an Analyst token. The server only exposes read-only tools.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rhacs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: stackrox-mcp
+  namespace: rhacs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stackrox-mcp-config
+  namespace: rhacs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+data:
+  config.yaml: |
+    central:
+      url: "central.stackrox.svc:443"
+      auth_type: "passthrough"
+      insecure_skip_tls_verify: true
+      force_http1: false
+      request_timeout: "30s"
+      max_retries: 3
+      initial_backoff: "1s"
+      max_backoff: "10s"
+    global:
+      read_only_tools: true
+    server:
+      type: "streamable-http"
+      address: "0.0.0.0"
+      port: 8080
+    tools:
+      vulnerability:
+        enabled: true
+      config_manager:
+        enabled: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stackrox-mcp
+  namespace: rhacs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: stackrox-mcp
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stackrox-mcp
+  namespace: rhacs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: stackrox-mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: stackrox-mcp
+        app.kubernetes.io/part-of: rhacs-mcp
+    spec:
+      serviceAccountName: stackrox-mcp
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: stackrox-mcp
+          image: quay.io/stackrox-io/mcp:b0e3cbc
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config
+            - /config/config.yaml
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 500Mi
+            limits:
+              memory: 500Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: stackrox-mcp-config
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: register-acs-mcp
+  namespace: rhacs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-acs-password
+  namespace: stackrox
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["acs-password"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: register-acs-mcp-read-password
+  namespace: stackrox
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: read-acs-password
+subjects:
+  - kind: ServiceAccount
+    name: register-acs-mcp
+    namespace: rhacs-mcp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: register-acs-mcp
+  namespace: openshift-lightspeed
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["acs-mcp-api-token"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["lightspeed-app-server"]
+    verbs: ["get", "patch", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["olsconfig"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: register-acs-mcp
+  namespace: openshift-lightspeed
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: register-acs-mcp
+subjects:
+  - kind: ServiceAccount
+    name: register-acs-mcp
+    namespace: rhacs-mcp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: register-acs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+rules:
+  - apiGroups: ["ols.openshift.io"]
+    resources: ["olsconfigs"]
+    resourceNames: ["cluster"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: register-acs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: register-acs-mcp
+subjects:
+  - kind: ServiceAccount
+    name: register-acs-mcp
+    namespace: rhacs-mcp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: register-acs-mcp
+  namespace: rhacs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["stackrox-mcp"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: register-acs-mcp
+  namespace: rhacs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: register-acs-mcp
+subjects:
+  - kind: ServiceAccount
+    name: register-acs-mcp
+    namespace: rhacs-mcp
+---
+# Creates an Analyst token and adds acs-mcp to OLSConfig without replacing other servers.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: register-acs-mcp
+  namespace: rhacs-mcp
+  labels:
+    app.kubernetes.io/name: stackrox-mcp
+    app.kubernetes.io/part-of: rhacs-mcp
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: stackrox-mcp
+        app.kubernetes.io/part-of: rhacs-mcp
+    spec:
+      serviceAccountName: register-acs-mcp
+      restartPolicy: OnFailure
+      containers:
+        - name: register
+          image: registry.redhat.io/openshift4/ose-cli-rhel9:v4.20
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              export PYTHONUNBUFFERED=1
+              ACS_NS="stackrox"
+              OLS_NS="openshift-lightspeed"
+              TOKEN_NAME="ols-mcp-integration"
+              SECRET_NAME="acs-mcp-api-token"
+              MCP_URL="http://stackrox-mcp.rhacs-mcp.svc:8080/mcp"
+
+              echo "Waiting for Central..."
+              ready=false
+              for _ in $(seq 1 60); do
+                code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 "https://central.${ACS_NS}.svc/v1/ping" || true)
+                if [ "${code}" = "200" ]; then
+                  ready=true
+                  break
+                fi
+                sleep 5
+              done
+              if [ "${ready}" != true ]; then
+                echo "Central did not answer /v1/ping"
+                exit 1
+              fi
+
+              echo "Waiting for the MCP server..."
+              oc rollout status deployment/stackrox-mcp -n rhacs-mcp --timeout=180s
+              curl -fsS --max-time 10 "http://stackrox-mcp.rhacs-mcp.svc:8080/health" >/dev/null
+
+              PASSWORD=$(oc get secret acs-password -n "${ACS_NS}" -o jsonpath='{.data.password}' | base64 -d)
+              export PASSWORD TOKEN_NAME ACS_NS OLS_NS SECRET_NAME MCP_URL
+
+              python3 - <<'PY'
+              import json, os, urllib.request, ssl, subprocess, base64
+
+              password = os.environ["PASSWORD"]
+              token_name = os.environ["TOKEN_NAME"]
+              acs_ns = os.environ["ACS_NS"]
+              ols_ns = os.environ["OLS_NS"]
+              secret_name = os.environ["SECRET_NAME"]
+              mcp_url = os.environ["MCP_URL"]
+              base = f"https://central.{acs_ns}.svc"
+              ctx = ssl._create_unverified_context()
+
+              def request(method, path, body=None):
+                  data = None if body is None else json.dumps(body).encode()
+                  req = urllib.request.Request(base + path, data=data, method=method)
+                  token = base64.b64encode(f"admin:{password}".encode()).decode()
+                  req.add_header("Authorization", f"Basic {token}")
+                  if body is not None:
+                      req.add_header("Content-Type", "application/json")
+                  with urllib.request.urlopen(req, context=ctx, timeout=30) as resp:
+                      raw = resp.read().decode()
+                  return json.loads(raw) if raw else {}
+
+              listing = request("GET", "/v1/apitokens")
+              for item in listing.get("tokens", []):
+                  if item.get("name") == token_name and not item.get("revoked", False):
+                      request("PATCH", f"/v1/apitokens/revoke/{item['id']}")
+                      print(f"Revoked existing token id {item['id']}")
+
+              generated = request("POST", "/v1/apitokens/generate", {"name": token_name, "roles": ["Analyst"]})
+              api_token = generated.get("token")
+              if not api_token:
+                  raise SystemExit("Central did not return an API token")
+              print("Generated Analyst token")
+
+              header = "Bearer " + api_token
+              manifest = {
+                  "apiVersion": "v1",
+                  "kind": "Secret",
+                  "metadata": {"name": secret_name, "namespace": ols_ns},
+                  "stringData": {"header": header},
+                  "type": "Opaque",
+              }
+              subprocess.run(["oc", "apply", "-f", "-"], input=json.dumps(manifest), text=True, check=True)
+
+              current = json.loads(subprocess.check_output(["oc", "get", "olsconfig", "cluster", "-o", "json"], text=True))
+              spec = current.get("spec") or {}
+              gates = list(spec.get("featureGates") or [])
+              if "MCPServer" not in gates:
+                  gates.append("MCPServer")
+              servers = [s for s in (spec.get("mcpServers") or []) if not (isinstance(s, dict) and s.get("name") == "acs-mcp")]
+              servers.append({
+                  "name": "acs-mcp",
+                  "url": mcp_url,
+                  "timeout": 120,
+                  "headers": [{
+                      "name": "Authorization",
+                      "valueFrom": {
+                          "type": "secret",
+                          "secretRef": {"name": secret_name},
+                      },
+                  }],
+              })
+              patch = {"spec": {"featureGates": gates, "mcpServers": servers}}
+              subprocess.run(
+                  ["oc", "patch", "olsconfig", "cluster", "--type=merge", "--patch-file=/dev/stdin"],
+                  input=json.dumps(patch),
+                  text=True,
+                  check=True,
+              )
+              print("OLSConfig lists acs-mcp")
+              PY
+
+              echo "Reloading Lightspeed..."
+              oc rollout restart deployment/lightspeed-app-server -n "${OLS_NS}"
+
+              echo "Waiting for Lightspeed to publish the acs-mcp server..."
+              found=false
+              for _ in $(seq 1 30); do
+                if oc get configmap olsconfig -n "${OLS_NS}" -o jsonpath='{.data.olsconfig\.yaml}' | grep -q 'name: acs-mcp'; then
+                  found=true
+                  break
+                fi
+                sleep 5
+              done
+              if [ "${found}" != true ]; then
+                echo "Lightspeed config does not list acs-mcp yet"
+                exit 1
+              fi
+              echo "Lightspeed can call the RHACS MCP server"

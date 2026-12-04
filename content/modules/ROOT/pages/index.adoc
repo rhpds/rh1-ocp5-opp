@@ -114,7 +114,7 @@ Quay is the image registry for this lab. Use it from the *Terminal* tab with `po
 |===
 
 *In the *Terminal* tab, confirm the API and log `podman` in:*
-+
+
 [source,sh,subs="attributes",role=execute]
 ----
 QUAY_HOST=$(oc get route quay-quay -n quay -o jsonpath='{.spec.host}')
