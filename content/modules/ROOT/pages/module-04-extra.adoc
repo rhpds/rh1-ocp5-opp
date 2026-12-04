@@ -1,5 +1,5 @@
 [[extra]]
-= Extra: Lightwell and the trusted software supply chain
+= Lightwell and the trusted software supply chain
 
 This module is optional. Budget about 30 minutes. The first half is link:https://www.redhat.com/en/lightwell[Lightwell^]: a rebuild that keeps the same upstream version and adds a `.rhlw` suffix. The second half is the trusted software supply chain for patient-portal: a Red Hat Universal Base Image in Quay, a rebuild, and a cosign signature from Red Hat Trusted Artifact Signer.
 
