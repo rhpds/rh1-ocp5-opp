@@ -17,9 +17,10 @@ Throughout this lab, you:
 
 === AI Adoption
 
-* Investigated application issues with agentic troubleshooting in OpenShift Lightspeed
-* Called cluster and security APIs through an MCP server
-* Used the MCP gateway for federated access, team isolation, and policy
+* Investigated the service-mesh timeout, the inventory image tag, and the catalog readiness probe with OpenShift Lightspeed
+* Read the agentic run for `PodDisruptionBudgetLimit` and left execution unapproved
+* Used the OpenShift MCP server to list pods, read logs, and query CPU, and denied a namespace delete
+* Used the RHACS MCP server to list secured clusters and the nodes or deployments for a CVE
 
 === Security and Sovereignty
 

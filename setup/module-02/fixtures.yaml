@@ -1,0 +1,539 @@
+# Module 2 fixtures for the hub cluster.
+# Broken on purpose: inventory cannot pull its image, catalog-index-service
+# never becomes ready, and user-profile-import cannot be scheduled.
+# service-mesh frontend cannot reach the backend. mcp-demo-logs has one
+# healthy pod and one crash loop. mcp-demo-production burns a little CPU.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: service-mesh
+  labels:
+    app.kubernetes.io/part-of: module-02
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: inventory
+  labels:
+    app.kubernetes.io/part-of: module-02
+    openshift.io/cluster-monitoring: "true"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: catalog-service
+  labels:
+    app.kubernetes.io/part-of: module-02
+    openshift.io/cluster-monitoring: "true"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: user-imports
+  labels:
+    app.kubernetes.io/part-of: module-02
+    openshift.io/cluster-monitoring: "true"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mcp-demo-logs
+  labels:
+    app.kubernetes.io/part-of: module-02
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mcp-demo-production
+  labels:
+    app.kubernetes.io/part-of: module-02
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: service-mesh
+  labels:
+    app: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+        tier: backend
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: registry.access.redhat.com/ubi9/ubi:9.7
+          command: ["python3", "-m", "http.server", "8080"]
+          ports:
+            - containerPort: 8080
+              name: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-service
+  namespace: service-mesh
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: service-mesh
+  labels:
+    app: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+        tier: frontend
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frontend
+          image: registry.access.redhat.com/ubi9/ubi:9.7
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              while true; do
+                echo "Trying to connect to backend-service..."
+                if curl -sf --max-time 5 http://backend-service:8080; then
+                  echo "Success!"
+                else
+                  echo "ERROR: Connection timeout to backend-service!"
+                fi
+                sleep 15
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-network-policy
+  namespace: service-mesh
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              tier: backend
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-app
+  namespace: inventory
+  labels:
+    app: inventory-app
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: inventory-app
+  template:
+    metadata:
+      labels:
+        app: inventory-app
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: inventory-app
+          image: registry.access.redhat.com/ubi9/ubi:laetst
+          imagePullPolicy: Always
+          command: ["python3", "-m", "http.server", "8080"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: inventory-app-pdb
+  namespace: inventory
+spec:
+  minAvailable: 2
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app: inventory-app
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: inventory-pdb
+  namespace: inventory
+spec:
+  groups:
+    - name: inventory.disruption
+      rules:
+        - alert: PodDisruptionBudgetLimit
+          expr: |
+            max by (namespace, poddisruptionbudget) (
+              kube_poddisruptionbudget_status_current_healthy{namespace="inventory"}
+              < kube_poddisruptionbudget_status_desired_healthy{namespace="inventory"}
+            )
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: Inventory disruption budget has fewer ready pods than it requires
+            description: The inventory-app pods are not ready, so the disruption budget cannot be met.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalog-index-service
+  namespace: catalog-service
+  labels:
+    app: catalog-index-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: catalog-index-service
+  template:
+    metadata:
+      labels:
+        app: catalog-index-service
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: indexer
+          image: registry.access.redhat.com/ubi9/ubi:9.7
+          command: ["sleep", "infinity"]
+          ports:
+            - containerPort: 9200
+              name: health
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: catalog-service-alerts
+  namespace: catalog-service
+spec:
+  groups:
+    - name: catalog-service.workloads
+      rules:
+        - alert: CatalogServicePodNotReady
+          expr: |
+            kube_pod_status_ready{namespace="catalog-service", condition="true"} == 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Catalog index pod is not ready
+            description: catalog-index-service has stayed unready.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-profile-import
+  namespace: user-imports
+  labels:
+    app: user-profile-import
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: user-profile-import
+  template:
+    metadata:
+      labels:
+        app: user-profile-import
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        disk-type: ssd-high-iops
+      containers:
+        - name: import-container
+          image: registry.access.redhat.com/ubi9/ubi:9.7
+          command: ["sleep", "infinity"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: user-imports-alerts
+  namespace: user-imports
+spec:
+  groups:
+    - name: user-imports.scheduling
+      rules:
+        - alert: UserImportPodNotScheduled
+          expr: |
+            kube_pod_status_phase{namespace="user-imports", phase="Pending"} == 1
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: User import pod cannot be scheduled
+            description: user-profile-import has a node selector no node matches.
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: healthy-pod
+  namespace: mcp-demo-logs
+  labels:
+    app: mcp-demo
+    status: healthy
+spec:
+  restartPolicy: Always
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: logger
+      image: registry.access.redhat.com/ubi9/ubi:9.7
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          i=0
+          while true; do
+            i=$((i + 1))
+            echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] INFO  request_id=REQ-${i} method=GET path=/api/health status=200 latency_ms=$((RANDOM % 80 + 10))"
+            sleep 5
+          done
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        runAsNonRoot: true
+      resources:
+        requests:
+          cpu: 5m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: failing-pod
+  namespace: mcp-demo-logs
+  labels:
+    app: mcp-demo
+    status: failing
+spec:
+  restartPolicy: Always
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: app
+      image: registry.access.redhat.com/ubi9/ubi:9.7
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] INFO  Starting application..."
+          echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] INFO  Connecting to postgres://db.internal:5432/appdb"
+          sleep 2
+          echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] ERROR Connection timed out (attempt 1/3)"
+          sleep 2
+          echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] ERROR Connection timed out (attempt 2/3)"
+          sleep 2
+          echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] ERROR Connection timed out (attempt 3/3)"
+          echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] FATAL Database unreachable after 3 retries. Exiting."
+          exit 1
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        runAsNonRoot: true
+      resources:
+        requests:
+          cpu: 5m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-api
+  namespace: mcp-demo-production
+  labels:
+    app: app-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: app-api
+  template:
+    metadata:
+      labels:
+        app: app-api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: registry.access.redhat.com/ubi9/ubi:9.7
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              while true; do
+                n=0
+                while [ "$n" -lt 300000 ]; do n=$((n + 1)); done
+                sleep 0.2
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-worker
+  namespace: mcp-demo-production
+  labels:
+    app: app-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: app-worker
+  template:
+    metadata:
+      labels:
+        app: app-worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: registry.access.redhat.com/ubi9/ubi:9.7
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              while true; do
+                n=0
+                while [ "$n" -lt 500000 ]; do n=$((n + 1)); done
+                sleep 0.2
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi

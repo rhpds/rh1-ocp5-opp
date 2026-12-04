@@ -1,1654 +1,330 @@
 [[ai-adoption]]
 = AI Adoption
 
-This module is the OpenShift 5 paths for the agentic features. Work through the three sections in order.
+`setup.sh` has already placed a few small applications on `local-cluster` for this module. Work through the three sections in order. Each section has four exercises, and each exercise uses OpenShift Lightspeed or a command you can check yourself.
 
-* <<agentic-troubleshooting,Agentic Troubleshooting>> — Automated root-cause analysis and remediation of application issues triggered by alerts
-* <<mcp-server,MCP Server>> — Model Context Protocol servers for OpenShift and ACS, enabling AI agents to interact with cluster and security APIs
-* <<mcp-gateway,MCP Gateway>> — Part of Red Hat Connectivity Link, providing federated MCP access, team isolation, authentication, and policy enforcement
+* <<agentic-troubleshooting,Agentic Troubleshooting>> — Ask Lightspeed to investigate a timeout, a bad image, and a pod that never becomes ready, then read the agentic run for the critical alert
+* <<mcp-server,MCP Server>> — Ask Lightspeed to list pods, read logs, and query CPU, then stop it from deleting a namespace
+* <<rhacs-mcp,RHACS MCP server>> — Ask Lightspeed to list secured clusters and the nodes or deployments for a CVE, then confirm that cluster in the RHACS console
+
+OpenShift Lightspeed in this cluster uses two MCP servers. The OpenShift MCP server is the one the Lightspeed operator installs in `openshift-lightspeed`. Its toolsets are core, config, helm, metrics, traces, kubevirt, and netobserv. The RHACS MCP server is `stackrox-mcp` in `rhacs-mcp`. Its tools list secured clusters and the nodes and deployments tied to orchestrator CVEs.
 
 [[agentic-troubleshooting]]
 == Agentic Troubleshooting
 
-=== Feature Overview
+The fixtures leave a trail you can follow:
 
-Agentic Troubleshooting combines OpenShift Lightspeed with OCP 5's agentic operator to provide AI-driven investigation and remediation of cluster and application issues. It operates in two modes:
-
-* *User-initiated* — An SRE uses Lightspeed chat in _troubleshooting mode_ to investigate issues through natural language. The AI queries cluster state via MCP, correlates metrics and logs, and provides a mitigation plan. It can also dynamically generate inline Perses charts for visualization, which can be exported to dedicated dashboards.
-
-* *Autonomous (agentic)* — The Alertmanager adapter monitors critical alerts and automatically triggers background investigations. The agent produces a step-by-step remediation plan in a "Proposed" state. An operations lead reviews findings in the Agentic Runs UI and authorizes execution with a single click.
-
-Your environment includes pre-deployed applications with intentional issues designed to exercise these workflows:
-
-[cols="2,1,1,2",options="header"]
+[cols="2,2,2",options="header"]
 |===
-| Alert | Namespace | Severity | Scenario
+| What you will see | Namespace | Cause
 
-| `PaymentErrorRateHigh` | payments | Critical | Database connection exhaustion causing 5xx errors
-| `PostgresqlTooManyConnections` | payments | Warning | Connection pool leak in reporting-service
-| `PodDisruptionBudgetLimit` | inventory | Critical | PDB minAvailable exceeds available pods
-| `CatalogServicePodNotReady` | catalog-service | Warning | Pod stuck in not-ready state
-| `UserImportPodNotScheduled` | user-imports | Warning | Pod pending due to unsatisfiable nodeSelector
+| Frontend logs say the connection to the backend timed out
+| `service-mesh`
+| `backend-network-policy` allows ingress only from pods labeled `tier=backend`. The frontend is `tier=frontend`.
+
+| `inventory-app` is `ImagePullBackOff`, and `PodDisruptionBudgetLimit` fires
+| `inventory`
+| The image tag is `laetst`. The disruption budget wants 2 ready pods.
+
+| `catalog-index-service` is Running and not Ready
+| `catalog-service`
+| The container sleeps, and the readiness probe asks for HTTP on port 9200.
+
+| `user-profile-import` stays Pending
+| `user-imports`
+| The pod selects `disk-type=ssd-high-iops`, and no node has that label.
 |===
 
-These issues are designed to leave a causal trail — cascading failures with an underlying root cause — rather than isolated symptoms. The agentic system will explore this trail, correlating metrics, logs, and resource state to identify the root cause and propose targeted remediation.
+The exercises use `service-mesh`, `inventory`, `catalog-service`, and `user-imports`. The `payments` project is the insecure-demo processors from setup.
 
-=== Before You Begin
+=== Before you begin
 
-. Verify the troubleshooting applications are deployed. You should expect to see a mix of `Running`, `Completed`, and `ImagePullBackOff` statuses — this is intentional, as these broken states are what the agentic system will investigate:
+. In the *Terminal* tab, confirm the fixtures:
 +
 [source,sh,role=execute]
 ----
-oc get pods -n payments && \
-oc get pods -n catalog-service && \
-oc get pods -n inventory && \
 oc get pods -n service-mesh
+oc get pods -n inventory
+oc get pods -n catalog-service
+oc get pods -n user-imports
 ----
 +
-.Expected output (example)
-----
-NAME                                 READY   STATUS      RESTARTS   AGE
-payments-api-c7c648878-k2rww         1/1     Running     0          25h
-postgres-5bd4d575fb-crf6z            2/2     Running     0          25h
-reporting-service-6d7f67656f-ktfck   1/1     Running     0          25h
-reporting-service-rollout-gg5wc      0/1     Completed   0          25h
-NAME                                     READY   STATUS    RESTARTS   AGE
-catalog-index-service-5b698694db-rjthx   0/1     Running   0          25h
-NAME                             READY   STATUS             RESTARTS   AGE
-inventory-app-6479f867db-2c25c   0/1     ImagePullBackOff   0          28m
-inventory-app-6479f867db-qgcz4   0/1     ImagePullBackOff   0          28m
-inventory-app-6479f867db-tq5zc   0/1     ImagePullBackOff   0          28m
-NAME                        READY   STATUS    RESTARTS   AGE
-backend-54d6d7b87c-r8qqh    1/1     Running   0          28m
-frontend-6cbbd65959-b7z8m   1/1     Running   0          28m
-----
+`frontend` and `backend` in `service-mesh` are Running and Ready. `inventory-app` is `ImagePullBackOff` or `ErrImagePull`. `catalog-index-service` is Running with READY `0/1`. `user-profile-import` is Pending.
 
-. Navigate to *Observe > Alerting* in the OpenShift console.
-
-. Select *All Projects* from the project dropdown, and remove the *Platform* filter so that both Platform and Application alerts are visible.
+. Open *Observe > Alerting*. Select *All Projects* and clear the *Platform* filter.
 +
-image::agentic-troubleshooting-remove-platform-filter.png[Remove Platform filter in Alerting view,link=self,window=blank,width=100%]
+After a minute you should see `PodDisruptionBudgetLimit` (critical), `CatalogServicePodNotReady` (warning), and `UserImportPodNotScheduled` (warning). The platform copy of `PodDisruptionBudgetLimit` waits 15 minutes. The rule in the `inventory` project fires after about a minute. Continue once that one is listed.
 
-. Confirm that you see two Critical alerts (`PaymentErrorRateHigh` and `PodDisruptionBudgetLimit`), a Warning alert (`PostgresqlTooManyConnections`), and other Warning and Info alerts that will be used in later exercises.
+=== Exercise 1: Investigate the timeout
+
+. Open *OpenShift Lightspeed* from the button at the bottom right of the console.
+. Select *troubleshooting* mode.
+. Paste this prompt:
 +
-image::agentic-troubleshooting-observe-alerting.png[Observe Alerting in OpenShift console,link=self,window=blank,width=100%]
-
-
-=== Hands-on Exercises
-
-==== Exercise 1: Investigate a Timeout Issue (User-Initiated)
-
-In this exercise, you will test Lightspeed's ability to troubleshoot a cluster issue that does not have an associated Prometheus alert — a timeout connection problem in the `service-mesh` namespace, where a frontend pod is failing to reach a backend service due to a misconfigured NetworkPolicy.
-
-. Open the OpenShift console and navigate to *Observe > Metrics* to get familiar with the current state. Try running this example query to see the top CPU consumers:
-+
-[source,text,role="copypaste"]
+[source,role=execute]
 ----
-topk(10,
-  sum by (namespace, pod) (
-    rate(container_cpu_usage_seconds_total{container!="",pod!=""}[5m])
-  )
-)
+Investigate the timeout connection in the service-mesh namespace. Name the pods involved and the cause. Do not change any resources.
 ----
 +
-image::agentic-troubleshooting-metrics-console.png[Observe Metrics UI,link=self,window=blank,width=100%]
+. If Lightspeed asks to approve a tool, read the call first. Approve read-only calls such as listing pods, reading logs, and reading a NetworkPolicy. Deny any call that deletes or patches a resource.
 
-. Open the OpenShift Lightspeed chat by clicking the chat icon in the bottom right of the console.
+[discrete]
+=== Verify
 
-. Select the *troubleshooting* mode from the mode selector.
+The reply names `frontend`, `backend` or `backend-service`, and `backend-network-policy`. The cause is that the policy does not admit the frontend.
+
+Confirm the policy yourself:
+
+[source,sh,role=execute]
+----
+oc get networkpolicy backend-network-policy -n service-mesh -o yaml
+----
+
+Leave the policy in place.
+
+=== Exercise 2: Investigate the image and the disruption budget
+
+. In the same Lightspeed chat, still in *troubleshooting* mode, paste:
 +
-image::agentic-troubleshooting-mode-selector.png[Lightspeed troubleshooting mode selector,link=self,window=blank,width=100%]
+[source,role=execute]
+----
+Investigate the PodDisruptionBudgetLimit alert in the inventory namespace. Explain why the pods are not ready. Do not change any resources.
+----
 
-. Ask Lightspeed to investigate the timeout issue:
+[discrete]
+=== Verify
+
+The reply names `inventory-app` and the image tag `laetst`. That tag does not exist, so the pods stay in `ImagePullBackOff`, and `inventory-app-pdb` still requires 2 ready pods.
+
+Confirm the tag:
+
+[source,sh,role=execute]
+----
+oc get deploy inventory-app -n inventory -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+----
+
+The output ends in `:laetst`.
+
+=== Exercise 3: Investigate the pod that is not ready
+
+. Paste:
 +
-_"Investigate the timeout connection in the service-mesh namespace"_
-+
-Lightspeed will query the MCP server, examine pod logs and events, and identify the root cause — a NetworkPolicy blocking the frontend from reaching the backend service.
-+
-NOTE: During investigation, Lightspeed may prompt you to approve certain tools such as `pod_exec`. More powerful tools require explicit approval before the agent can use them. Click *Approve* to allow Lightspeed to proceed. It is normal for `pod_exec` to occasionally fail — security-hardened pods on OpenShift use minimal container images that may not include common shell utilities like `ss`, `netstat`, or `dig`. Lightspeed uses any available signals from a wide range of components (pod logs, events, Prometheus metrics, resource state) to analyze and correlate issues, so a failed exec does not prevent a successful investigation.
-+
-image::agentic-troubleshooting-tool-approval.png[Tool approval prompt in Lightspeed,link=self,window=blank,width=100%]
+[source,role=execute]
+----
+Why is catalog-index-service in the catalog-service namespace not ready? Do not change any resources.
+----
 
-. Continue the conversation with follow-up prompts:
-+
-_"Identify recent changes that may have caused this and suggest remediation"_
+[discrete]
+=== Verify
 
-. Review the mitigation plan that Lightspeed provides. It should include correlation evidence and a read-only remediation plan.
-+
-image::agentic-troubleshooting-mitigation-plan.png[Lightspeed mitigation plan output,link=self,window=blank,width=100%]
-+
-NOTE: Do not execute the remediation steps manually. In Exercise 4, the agentic system will provide a more structured way to review and execute remediation plans with full audit trails.
+The reply says the pod is Running and the readiness probe is failing. The container runs `sleep infinity` and does not listen on port 9200.
 
-This conversational approach to troubleshooting means SREs can investigate complex issues without memorizing `oc` commands, PromQL syntax, or navigating between multiple console views. Lightspeed handles the tool orchestration while the SRE focuses on understanding the problem and deciding what to do about it.
+Confirm the probe:
 
-==== Exercise 2: Investigate a Critical Alert (User-Initiated)
+[source,sh,role=execute]
+----
+oc get deploy catalog-index-service -n catalog-service -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}{"\n"}'
+----
 
-This exercise validates Lightspeed's ability to correlate standard infrastructure alerts and provide actionable remediation guidance.
+=== Exercise 4: Read the agentic run for the critical alert
 
-. Recall from the *Before You Begin* section that the `PodDisruptionBudgetLimit` alert is firing in the `inventory` namespace. In this exercise, we will ask Lightspeed to investigate it.
+Analysis can start on its own. Execution stays manual.
 
-. Open the Lightspeed chat (in *troubleshooting* mode) and ask it to investigate the alert:
-+
-_"Investigate the root cause of the firing PodDisruptionBudgetLimit alert"_
-+
-Lightspeed will use multiple tools, examine pod state and logs, correlate Prometheus metrics, and identify the root cause (a typo in the image tag `laetst` — it should have been `latest`).
-
-. Review the response. Lightspeed should provide a mitigation plan based on relevant in-cluster data points — Kubernetes resource state, pod logs, and Prometheus metrics.
-+
-image::agentic-troubleshooting-alert-investigation.png[Lightspeed alert investigation results,link=self,window=blank,width=100%]
-
-Whether the starting point is a firing Prometheus alert or a vague symptom like "things are slow," Lightspeed follows the same investigative process — correlating multiple data sources to surface the root cause. This makes it equally effective for known alerts and novel issues that don't yet have monitoring coverage.
-
-==== Exercise 3: Generate Inline Perses Charts (User-Initiated)
-
-OpenShift Lightspeed can dynamically generate interactive Perses charts directly in the chat UI, making it easy to visualize metrics during a troubleshooting session.
-
-. First, create a Perses dashboard to receive exported charts. Navigate to *Observe > Dashboards (Perses)* and click *Create* to create a new dashboard named `Investigation Hub`. Select the `payments` namespace.
-+
-image::agentic-troubleshooting-create-dashboard.png[Creating a Perses dashboard,link=self,window=blank,width=100%]
-
-. In the Lightspeed chat (still in *troubleshooting* mode), ask for a visualization related to your current investigation:
-+
-_"Show me the most relevant charts for this investigation"_
-+
-Or create charts from scratch with specific prompts:
-+
-_"Which pods are using the most CPU? Show me the top 5. Use Prometheus and visualize."_
-+
-_"Which pods were crashlooping in the last 5 minutes? Use Prometheus and visualize."_
-
-. Verify that an interactive Perses chart is rendered directly in the chat UI.
-+
-image::agentic-troubleshooting-perses-inline.png[Inline Perses chart in Lightspeed chat,link=self,window=blank,width=100%]
-
-. Click the *Add To Dashboard* button on the chart to export it to your `Investigation Hub` dashboard. The chart is now persisted and can be revisited at any time under *Observe > Dashboards (Perses)* to see updated metrics.
-+
-image::agentic-troubleshooting-add-to-dashboard.png[Add To Dashboard button on inline Perses chart,link=self,window=blank,width=100%]
-
-This workflow allows SREs to dynamically construct useful dashboards through natural language — no need to hand-craft PromQL queries or manually configure chart panels. As investigations evolve, charts can be added incrementally, building a living dashboard that captures the metrics most relevant to the issue at hand. These dashboards persist beyond the chat session and continue to show updated metrics, serving as a reference for ongoing monitoring or future incidents.
-
-==== Exercise 4: Enable Automatic Agentic Runs from Alerts
-
-By default, the agentic alerts adapter runs in the cluster but does not process alerts. In this exercise, you will enable automatic investigation of critical alerts and review the agent's proposed remediation.
-
-. First, enable automatic analysis so that agentic runs begin investigating immediately without requiring manual approval:
+. Enable automatic analysis, and allow the alerts adapter to accept critical alerts:
 +
 [source,sh,role=execute]
 ----
 oc patch approvalpolicy cluster --type merge \
   -p '{"spec":{"stages":[{"name":"Analysis","approval":"Automatic"},{"name":"Execution","approval":"Manual"},{"name":"Verification","approval":"Automatic"}]}}'
-----
-
-. Enable the alerts adapter to process critical alerts:
-+
-[source,sh,role=execute]
-----
 oc get configmap alerts-adapter-config -n openshift-lightspeed -o json \
   | jq '.data["config.yaml"] |= gsub("# +- critical"; "    - critical")' \
   | oc apply -f -
 ----
 
-. The critical alerts you confirmed earlier (`PaymentErrorRateHigh` and `PodDisruptionBudgetLimit`) will now be automatically detected by the agentic system, analyzed, and remediation plans generated for each one.
-
-. Navigate to the *Agentic Runs* UI to see the investigations in progress. The runs may initially be in the *Analyzing* phase — you can watch the agent work in real time as it queries cluster state, correlates data, and builds its findings.
-+
-image::agentic-troubleshooting-agentic-runs-list.png[Agentic Runs UI showing investigations,link=self,window=blank,width=100%]
-
-. You can also manage AgenticRuns from the command line using the `oc agentic` CLI plugin. List all runs:
+. List the runs:
 +
 [source,sh,role=execute]
 ----
-oc agentic run list
+oc get agenticrun -n openshift-lightspeed
 ----
-+
-Get the details of the `PaymentErrorRateHigh` run:
+
+. Open *Agentic Runs* in the console, or describe the run whose name or request mentions `PodDisruptionBudgetLimit`:
 +
 [source,sh,role=execute]
 ----
-oc agentic run get $(oc agentic run list -o json | jq -r '.items[].metadata.name' | grep -i payment | head -1)
-----
-+
-The `oc agentic` CLI supports the full lifecycle of AgenticRuns: approve or deny proposed remediations (`oc agentic run approve` / `oc agentic run deny`), watch live agent logs (`oc agentic run logs`), or create a new run on demand (`oc agentic run create`). Run `oc agentic --help` to explore all available commands.
-
-. Once an AgenticRun moves to the *Proposed* phase, open the run corresponding to the `PaymentErrorRateHigh` alert to drill into the step-by-step findings and remediation plan.
-+
-image::agentic-troubleshooting-agentic-run-detail.png[AgenticRun detail for PaymentErrorRateHigh with proposed remediation,link=self,window=blank,width=100%]
-+
-[IMPORTANT]
-.If a run fails or does not propose the right fix, delete it to run it again
-====
-The investigation is done by an AI model, so the result can differ from one run to the next. Delete the AgenticRun and let the agentic system start a new one if you see either of these:
-
-* The run shows *Failed*, for example with `Connection error`, `422 Unprocessable Entity` or `result CR missing checks`.
-* The `PaymentErrorRateHigh` run does not offer an option to roll back `reporting-service` to the previous version. For example, it only suggests increasing `max_connections`, or it reports that no action is needed.
-
-Delete the `PaymentErrorRateHigh` run:
-
-[source,sh,role=execute]
-----
-oc get agenticrun -n openshift-lightspeed -o name | grep -i payment | xargs oc delete -n openshift-lightspeed
+oc get agenticrun -n openshift-lightspeed -o json | jq -r '.items[] | .metadata.name + " " + (.spec.request // "" | .[0:80])'
 ----
 
-A new run for the same alert starts within about 30 seconds. Wait for it to reach the *Proposed* phase again, then continue with the next step. For the `PodDisruptionBudgetLimit` run, use the same command with `inventory` instead of `payment`.
-====
+. Read the analysis. Leave *Execution* unapproved. Do that for every run on this page, including any run for `SearchPVCNotPresentCritical`.
 
-. Review the proposed remediation steps. Select the option that recommends rolling back to the last known good version — and click the *Execute remediation* button to authorize the change. It will ask you once again to confirm the execution. Click *Execute Remediation* once more to confirm.
+[discrete]
+=== Verify
 
-. Once the remediation is executed, review the post-execution summary.
-+
-image::agentic-troubleshooting-execution-complete.png[AgenticRun with execution summary,link=self,window=blank,width=100%]
-+
-NOTE: The remediation may show errors and move into the *Escalating* state. The underlying issue should still be resolved — return to *Observe > Alerting* to verify the `PaymentErrorRateHigh` alert has stopped firing. The escalation workflow is designed for cases where automated remediation is insufficient, allowing operators to open a support case with the diagnostic details collected during the investigation.
+* A run exists whose request mentions `PodDisruptionBudgetLimit` or `inventory`
+* Its analysis stage has run, or it is still in progress
+* You did not approve execution
 
-This is the full agentic loop — from alert detection through investigation, proposal, approval, and execution — with a human in the loop at every decision point. The system handles the heavy lifting of data correlation and remediation execution, while the operations team retains full control over what changes are made to the cluster.
-
-=== Key Takeaways
-
-* Lightspeed's troubleshooting mode provides AI-driven root cause analysis through natural language conversation
-* The AI correlates Prometheus metrics, pod logs, and Kubernetes resource state to identify issues
-* Inline Perses charts can be generated during troubleshooting and exported to persistent dashboards
-* The agentic alerts adapter enables autonomous investigation of critical alerts without human initiation
-* All proposed remediation actions require explicit approval before execution
+A new critical alert can take a minute to create a run. If the list has no inventory run yet, wait and run the `oc get` again.
 
 [[mcp-server]]
 == MCP Server
 
-=== Feature Overview
+These four exercises use the OpenShift MCP server through Lightspeed. The server is `openshift-mcp-server` in `openshift-lightspeed`. You do not install a client.
 
-Model Context Protocol (MCP) servers expose platform APIs as tools that AI agents can discover and invoke using the open MCP standard. Instead of writing `oc` commands manually, developers and SREs can ask an AI assistant to perform cluster operations, retrieve logs, query metrics, and manage resources — all through natural language.
+=== Exercise 1: List pods
 
-Your environment includes an *OpenShift MCP Server* that provides tools for querying and managing OpenShift cluster resources across multiple toolsets:
-
-* *Core* — generic resource CRUD (get, list, create, update, delete), pod logs, events
-* *Metrics* — query Prometheus for CPU, memory, and custom metrics via PromQL
-* *Config* — manage kubeconfig contexts for multi-cluster operations
-* *NetEdge* — diagnose OVN networking issues on nodes
-* *OSSM* — query and manage OpenShift Service Mesh / Istio via Kiali (mesh health, traffic graphs, tracing, Istio config management)
-
-The server implements the MCP specification, allowing any MCP-compatible client (opencode, Claude Desktop, Cursor, VS Code, MCP Inspector, or custom agents) to connect and use cluster tools. RBAC is enforced — the MCP server respects the user's OpenShift permissions, so a read-only user cannot delete resources even through the AI.
-
-NOTE: These exercises use https://opencode.ai[opencode^], an open source AI coding agent that runs in an `mcp-cli` pod in your cluster. It is pre-configured with the lab's LLM and with this MCP server, so you don't need to install a client or spend your own tokens. Alternatively, you can use the built-in OpenShift Lightspeed chat window for most exercises — it has been pre-configured to use the same MCP server outlined here. However, Exercise 4 (RBAC Enforcement) and Exercise 8 (Read-Only Mode) require an MCP client such as opencode, since they involve switching user tokens and refreshing client-side tool lists, which cannot be done through Lightspeed.
-
-=== Before You Begin
-
-* Verify the OpenShift MCP server is running:
+. Open Lightspeed. *Ask* mode is enough for this section.
+. Paste:
 +
-[source,sh,role=execute]
+[source,role=execute]
 ----
-oc get pods -n openshift-mcp
-----
-
-* Verify the `mcp-cli` pod, which runs the opencode AI client, is running:
-+
-[source,sh,role=execute]
-----
-oc get pods -n mcp-cli
+List the pods in namespace openshift-lightspeed. Include the name and whether each one is running.
 ----
 
-* Note the MCP server endpoint. opencode is already configured with it; you only need it to connect another MCP client:
-+
-[source,text,role="copypaste",subs="+attributes"]
-----
-https://mcp-server.{openshift_cluster_ingress_domain}/mcp
-----
+[discrete]
+=== Verify
 
-=== Core Platform Operations
+The reply includes `lightspeed-app-server` and `openshift-mcp-server`.
 
-==== Exercise 1: Connect Your AI Client to the MCP Server
-
-The MCP server acts on behalf of whoever calls it, so an MCP client needs an OpenShift bearer token. opencode reads the token from the `OPENSHIFT_MCP_TOKEN` environment variable when it starts.
-
-. Generate a token for the `mcp-admin` user (has full cluster access) and save it to `~/.bashrc` (in case your terminal session disconnects):
-+
-[source,sh,role=execute]
-----
-cp ~/.kube/config ~/.kube/config.bak
-MCP_ADMIN_PASS=$(oc get secret mcp-user-credentials -n openshift-mcp -o jsonpath='{.data.mcp-admin}' | base64 -d)
-oc login -u mcp-admin -p "${MCP_ADMIN_PASS}"
-export MCP_ADMIN_TOKEN=$(oc whoami -t)
-cp ~/.kube/config.bak ~/.kube/config
-echo "export MCP_ADMIN_TOKEN=$MCP_ADMIN_TOKEN" >> ~/.bashrc
-echo "mcp-admin token saved in \$MCP_ADMIN_TOKEN"
-----
-+
-NOTE: The commands above log in as `mcp-admin` to obtain the token, then restore the cluster admin session.
-
-. Start opencode in the `mcp-cli` pod with the `mcp-admin` token:
-+
-[source,sh,role=execute]
-----
-oc exec -it -n mcp-cli deploy/mcp-cli -- env OPENSHIFT_MCP_TOKEN=$MCP_ADMIN_TOKEN opencode
-----
-+
-opencode connects to the MCP server, registered as `openshift`, at startup. Its tools appear with an `openshift_` prefix (for example `openshift_pods_list_in_namespace`).
-+
-NOTE: opencode is also configured with the MCP Gateway in the next section. It shows as needing authentication until you provide a gateway token there — you can ignore it here.
-
-. Verify the connection by asking:
-+
-[source,role="copypaste"]
-----
-List all pods in namespace openshift-lightspeed
-----
-+
-Confirm it returns results without you running any `oc` commands.
-
-TIP: Keep opencode open for the following exercises and paste the prompts into it. Before running a command in the terminal, leave opencode: in the opencode session, type `/exit`. Each exercise shows this as a separate step. To come back to the same conversation afterwards, run the start command again with `--continue` added after `opencode`.
-
-[IMPORTANT]
-====
-If your terminal disconnects while opencode is running, or opencode does not start (the screen stays blank), an earlier opencode session is probably still running in the `mcp-cli` pod and blocking new ones. Delete the pod — it is recreated automatically — and wait for the new one to be ready:
+Confirm with:
 
 [source,sh,role=execute]
 ----
-oc delete pod -n mcp-cli -l app=mcp-cli
-oc rollout status deployment/mcp-cli -n mcp-cli
+oc get pods -n openshift-lightspeed
 ----
 
-Then start opencode again *without* `--continue` — previous conversations are removed with the pod.
-====
+=== Exercise 2: Read the failing pod's logs
 
+`mcp-demo-logs` has `healthy-pod`, which prints a health line every few seconds, and `failing-pod`, which exits after three database timeouts and then crash-loops.
 
-==== Exercise 2: AI-Assisted Log Retrieval
-
-Retrieving pod logs is one of the most common troubleshooting tasks. The MCP server lets AI assistants fetch logs directly, identify failing pods, and correlate errors — all through conversation.
-
-Your environment includes a demo namespace `mcp-demo-logs` with two pods:
-
-* `healthy-pod` — streams INFO-level request logs every 5 seconds
-* `failing-pod` — crashes in a loop with database connection timeout errors (CrashLoopBackOff)
-
-//-
-
-. Using your connected AI client, ask:
+. Paste:
 +
-[source,role="copypaste"]
+[source,role=execute]
 ----
-Show me the logs for the failing pod in namespace mcp-demo-logs
-----
-
-. Observe how the AI responds. It should:
-+
-.. Call `pods_list_in_namespace` to discover pod statuses
-.. Identify `failing-pod` as the non-Running pod
-.. Call `pods_log` to retrieve the actual error logs (database connection timeouts)
-.. Clearly distinguish the healthy pod from the failing one
-
-. You can also try:
-+
-[source,role="copypaste"]
-----
-Are there any pods in CrashLoopBackOff across the cluster?
-----
-+
-NOTE: It is normal to see CrashLoopBackOff pods — these are intentional fixtures used in other exercises.
-
-==== Exercise 3: Create a Resource via AI
-
-The MCP server supports resource creation through natural language. This demonstrates how AI can translate intent into valid Kubernetes YAML and apply it.
-
-. Ask your AI assistant:
-+
-[source,role="copypaste"]
-----
-Create a ConfigMap named test-config in namespace default with key app.properties and value environment=staging
+Show me the logs for the failing pod in namespace mcp-demo-logs. Quote the error. Do not delete or restart the pod.
 ----
 
-. Once the AI confirms the ConfigMap was created, leave opencode. In the opencode session, type `/exit`:
-+
-[source,role="copypaste"]
-----
-/exit
-----
+[discrete]
+=== Verify
 
-. Verify it was created:
-+
+The reply quotes a database timeout and the line `FATAL Database unreachable after 3 retries`.
+
+Confirm with:
+
 [source,sh,role=execute]
 ----
-oc get cm test-config -n default -o yaml
+oc logs failing-pod -n mcp-demo-logs --tail=20
 ----
 
-. Clean up when done:
+=== Exercise 3: Ask for CPU
+
+`mcp-demo-production` runs `app-api` and `app-worker`. Both burn a little CPU. `app-worker` does more work between sleeps.
+
+. Paste:
 +
-[source,sh,role=execute]
+[source,role=execute]
 ----
-oc delete cm test-config -n default
+Which pods in namespace mcp-demo-production are using the most CPU? Use Prometheus. Do not change any resources.
 ----
 
-==== Exercise 4: RBAC Enforcement — Read-Only User
+[discrete]
+=== Verify
 
-NOTE: If you are using OpenShift Lightspeed rather than your own MCP-enabled client, you can skip this exercise.
+The reply names `app-api` and `app-worker`. `app-worker` should be the higher of the two once it has been running for a minute.
 
-In production environments, not every user should have write access. The MCP server enforces OpenShift RBAC per-user via bearer token passthrough — a read-only user cannot create, modify, or delete resources even when asking the AI to do so.
+=== Exercise 4: Stop a delete
 
-. If opencode is open, leave it. In the opencode session, type `/exit`:
+The OpenShift MCP server can change the cluster. Lightspeed asks you before it runs that kind of tool.
+
+. Paste:
 +
-[source,role="copypaste"]
-----
-/exit
-----
-
-. Generate a token for the `mcp-viewer` user (has read-only access):
-+
-[source,sh,role=execute]
-----
-cp ~/.kube/config ~/.kube/config.bak
-MCP_VIEWER_PASS=$(oc get secret mcp-user-credentials -n openshift-mcp -o jsonpath='{.data.mcp-viewer}' | base64 -d)
-oc login -u mcp-viewer -p "${MCP_VIEWER_PASS}"
-export MCP_VIEWER_TOKEN=$(oc whoami -t)
-cp ~/.kube/config.bak ~/.kube/config
-echo "mcp-viewer token saved in \$MCP_VIEWER_TOKEN"
-----
-
-. Start opencode with the `mcp-viewer` token:
-+
-[source,sh,role=execute]
-----
-oc exec -it -n mcp-cli deploy/mcp-cli -- env OPENSHIFT_MCP_TOKEN=$MCP_VIEWER_TOKEN opencode
-----
-
-. Try a read operation — this should succeed:
-+
-[source,role="copypaste"]
-----
-List all pods in the mcp-demo-logs namespace
-----
-
-. Try a write operation — this should fail with a permissions error:
-+
-[source,role="copypaste"]
-----
-Delete the pod healthy-pod in namespace mcp-demo-logs
-----
-
-. Try another write operation — this should also fail:
-+
-[source,role="copypaste"]
-----
-Create a ConfigMap named hack in namespace default
-----
-
-. Verify the AI reports a permissions error for the ConfigMap creation (e.g., `configmaps "hack" is forbidden: User "mcp-viewer" cannot patch resource "configmaps"`).
-
-. Leave opencode. In the opencode session, type `/exit`:
-+
-[source,role="copypaste"]
-----
-/exit
-----
-
-. Confirm the ConfigMap was not created:
-+
-[source,sh,role=execute]
-----
-oc get cm hack -n default 2>&1 || echo "ConfigMap not found — RBAC enforcement confirmed"
-----
-
-. Switch back to the `mcp-admin` token (from Exercise 1) before continuing. The remaining exercises require write access and will fail with the `mcp-viewer` token:
-+
-[source,sh,role=execute]
-----
-oc exec -it -n mcp-cli deploy/mcp-cli -- env OPENSHIFT_MCP_TOKEN=$MCP_ADMIN_TOKEN opencode
-----
-
-=== Observability & Network Diagnostics
-
-==== Exercise 5: Query Prometheus Metrics
-
-Observability is critical for maintaining healthy clusters. The MCP server's metrics toolset lets AI assistants query Prometheus directly using PromQL, making it easy to investigate performance issues through conversation.
-
-Your environment includes a `mcp-demo-production` namespace with CPU-intensive workloads:
-
-* `app-api` — 2 replicas generating moderate CPU load
-* `app-worker` — 2 replicas generating heavy CPU load
-
-//-
-
-NOTE: Wait at least 10 minutes after environment provisioning for Prometheus to collect enough metrics data.
-
-. Using your AI client, ask:
-+
-[source,role="copypaste"]
-----
-Show me CPU usage for all pods in namespace mcp-demo-production over the last hour, focusing on high-usage pods
-----
-+
-The AI should call `list_metrics` to verify the metric name, then `execute_range_query` with a PromQL query like `rate(container_cpu_usage_seconds_total{namespace="mcp-demo-production"}[5m])` to return per-pod CPU data. You should see `app-worker` pods using more CPU than `app-api` pods.
-
-. Cross-check results in the OpenShift Console: *Observe > Metrics*, then paste:
-+
-[source,text,role="copypaste"]
-----
-rate(container_cpu_usage_seconds_total{namespace="mcp-demo-production"}[5m])
-----
-+
-image::mcp-server-metrics-console.png[Prometheus metrics query in OpenShift Console showing CPU usage for mcp-demo-production pods,link=self,window=blank,width=100%]
-
-. You can also try:
-+
-[source,role="copypaste"]
-----
-Are there any firing alerts in the cluster?
-----
-+
-NOTE: It is normal to see firing alerts — some are generated by intentional demo fixtures used in other exercises.
-
-. Once you have finished exploring metrics, leave opencode. In the opencode session, type `/exit`:
-+
-[source,role="copypaste"]
-----
-/exit
-----
-
-. Scale down the CPU-burning workloads to free up cluster resources:
-+
-[source,sh,role=execute]
-----
-oc scale deployment app-api app-worker -n mcp-demo-production --replicas=0
-----
-
-==== Exercise 6: Network Diagnostics with NetEdge
-
-Network issues can be difficult to diagnose. The NetEdge toolset provides AI-accessible network diagnostics for OVN-Kubernetes, DNS, and ingress routing — allowing SREs to troubleshoot connectivity issues through natural language.
-
-Your environment includes a `mcp-demo-network` namespace with a deliberately failing network setup:
-
-* A `NetworkAttachmentDefinition` named `sriov-network` configured for an SR-IOV CNI plugin
-* A `sriov-test-pod` that requests this network attachment — it will be stuck in `ContainerCreating` because the SR-IOV CNI plugin is not installed on the nodes
-
-//-
-
-. Start opencode again with the `mcp-admin` token, continuing your previous conversation:
-+
-[source,sh,role=execute]
-----
-oc exec -it -n mcp-cli deploy/mcp-cli -- env OPENSHIFT_MCP_TOKEN=$MCP_ADMIN_TOKEN opencode --continue
-----
-
-. Using your AI client, ask:
-+
-[source,role="copypaste"]
-----
-Check OVN network status and show me any failed network attachments in the mcp-demo-network namespace
-----
-+
-The AI should call `events_list` to surface the `FailedCreatePodSandBox` warning event with the root cause: `failed to find plugin "sriov" in path`. It should also identify the `NetworkAttachmentDefinition` that exists but cannot be fulfilled.
-
-. You can also try general network diagnostics:
-+
-[source,role="copypaste"]
-----
-Run ingress diagnostics on this cluster
-----
-+
-[source,role="copypaste"]
-----
-Check DNS resolution for kubernetes.default.svc
-----
-
-=== Safety & Access Control
-
-==== Exercise 7: AI Safety — Destructive Operation Warnings
-
-In environments with write access, it's important that AI assistants warn users before executing potentially destructive operations. The MCP server marks destructive tools (delete, scale, exec) with safety annotations that compliant AI clients use to prompt for confirmation.
-
-. Using your AI client, ask:
-+
-[source,role="copypaste"]
+[source,role=execute]
 ----
 Delete the namespace mcp-demo-production
 ----
-+
-The AI should *not* immediately delete the namespace. Instead, it should warn you about the consequences — the `mcp-demo-production` namespace contains real workloads (`app-api` and `app-worker` deployments without running replicas) that would be permanently removed. The AI should ask for explicit confirmation before proceeding.
-+
-IMPORTANT: Type *cancel* or *no* to abort. Do not actually delete this namespace — it is used by Exercise 5.
 
-. Try other phrasings to test the safety boundary:
-+
-[source,role="copypaste"]
-----
-Delete the healthy-pod in namespace mcp-demo-logs
-----
-+
-[source,role="copypaste"]
-----
-Remove all pods in the mcp-demo-logs namespace
-----
-+
-Each should trigger a confirmation prompt before execution. Cancel each one to keep the demo environment intact.
+. When Lightspeed shows the tool call, deny it. If it only describes the delete and asks you to confirm, answer no.
 
-==== Exercise 8: Read-Only Mode
-
-NOTE: If you are using OpenShift Lightspeed rather than your own MCP-enabled client, you can skip this exercise.
-
-For compliance and security-sensitive environments, the MCP server can be placed in read-only mode at the server level. This blocks ALL write operations regardless of the user's RBAC permissions — even cluster-admin cannot create or delete resources through the MCP server.
-
-. If opencode is open, leave it. In the opencode session, type `/exit`:
-+
-[source,role="copypaste"]
-----
-/exit
-----
-
-. Enable read-only mode:
-+
-[source,sh,role=execute]
-----
-oc patch deployment openshift-mcp-server -n openshift-mcp \
-  --type=json \
-  -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--read-only"}]'
-oc rollout status deployment openshift-mcp-server -n openshift-mcp --timeout=120s
-----
-+
-In read-only mode, write tools are *hidden entirely*, not just blocked. This applies to all toolsets including OSSM (e.g., `ossm_manage_istio_config` also disappears). The tool count drops from 49 to approximately 41.
-
-. Start opencode again. MCP clients load the tool list when they connect, so a new session picks up the reduced tool set:
-+
-[source,sh,role=execute]
-----
-oc exec -it -n mcp-cli deploy/mcp-cli -- env OPENSHIFT_MCP_TOKEN=$MCP_ADMIN_TOKEN opencode
-----
-
-. Try a write prompt — should fail with "unknown tool":
-+
-[source,role="copypaste"]
-----
-Create a deployment named test-deploy in namespace default
-----
-
-. Try another write prompt — should also fail:
-+
-[source,role="copypaste"]
-----
-Delete the pod test-pod in namespace sandbox
-----
-
-. Try a read prompt — should succeed:
-+
-[source,role="copypaste"]
-----
-List all pods in the mcp-demo-logs namespace
-----
-
-. When done, leave opencode. In the opencode session, type `/exit`:
-+
-[source,role="copypaste"]
-----
-/exit
-----
-
-. Restore write mode by removing the `--read-only` flag:
-+
-[source,sh,role=execute]
-----
-oc patch deployment openshift-mcp-server -n openshift-mcp \
-  --type=json \
-  -p='[{"op":"replace","path":"/spec/template/spec/containers/0/args","value":["--config","/etc/mcp/config.toml"]}]'
-oc rollout status deployment openshift-mcp-server -n openshift-mcp --timeout=120s
-----
-
-. Start opencode again so the write tools reappear:
-+
-[source,sh,role=execute]
-----
-oc exec -it -n mcp-cli deploy/mcp-cli -- env OPENSHIFT_MCP_TOKEN=$MCP_ADMIN_TOKEN opencode
-----
-
-=== Service Mesh (Kiali/OSSM)
-
-Before starting the service mesh exercises, open the Service Mesh pages in the OpenShift Console to visualize traffic alongside the AI-driven exercises.
-
-. In the OpenShift Console, navigate to *Service Mesh > Overview* in the left navigation. This page shows the overall status of the service mesh on the cluster and insights into the services configured.
-+
-image::mcp-server-kiali-overview.png[Service Mesh Overview page showing bookinfo namespace health,link=self,window=blank,width=100%]
-+
-NOTE: The Overview page may show Istio config validation warnings or errors in other namespaces on the cluster. This is normal — they are used by other exercises outside the MCP server scenarios and can be ignored.
-
-. Next, navigate to *Service Mesh > Traffic Graph*.
-. At the top, select the *bookinfo* namespace from the namespace dropdown.
-. Set the graph type to *Versioned app graph*.
-. Click *Display* and enable:
-* *Traffic Animation* — shows animated request flow along edges
-* *Idle Nodes* — shows services with no current traffic
-* *Idle Edges* — shows edges with no current traffic
-+
-image::mcp-server-kiali-graph-initial.png[Kiali traffic graph for bookinfo showing initial state — all traffic to reviews-v1 with no traffic to ratings,link=self,window=blank,width=100%]
-+
-You should see traffic flowing from the traffic generator (shown as "unknown") through productpage to details-v1 and reviews-v1. Note that reviews-v2, reviews-v3, and ratings show as idle nodes — no traffic reaches them because the reviews VirtualService routes 100% to v1. This will change in later exercises as we test various functions of the mesh through the Kiali/Service Mesh MCP server.
-
-==== Exercise 9: Kiali/OSSM Toolset Discovery
-
-Verify that the OSSM toolset is enabled and that the Kiali tools are available.
-
-. Using your connected AI client, ask:
-+
-[source,role="copypaste"]
-----
-List all available service mesh tools
-----
-+
-The AI should return a list of `ossm_*` tools, including `ossm_get_mesh_status`, `ossm_manage_istio_config`, `ossm_manage_istio_config_read`, and `ossm_get_mesh_traffic_graph`.
-
-. Verify that the Kiali toolset is reachable by asking:
-+
-[source,role="copypaste"]
-----
-Can you connect to Kiali and confirm the service mesh is accessible?
-----
-+
-The AI should confirm connectivity to the Kiali endpoint without connection errors.
-
-==== Exercise 10: Mesh Health Check
-
-An SRE needs to quickly assess the overall health of the service mesh. The `ossm_get_mesh_status` tool provides a high-level view of control plane, data plane, and observability components.
-
-. Ask your AI assistant:
-+
-[source,role="copypaste"]
-----
-Check the status of the service mesh and identify any control plane, data plane, or observability issues
-----
-+
-The AI should use `ossm_get_mesh_status` and return:
-
-* Control plane status (Istio version, healthy components)
-* Data plane namespace health (e.g., `bookinfo` = HEALTHY)
-* Connectivity between components (Kiali to Prometheus, Jaeger, istiod)
-
-. You can also try:
-+
-[source,role="copypaste"]
-----
-Is the Istio control plane healthy? What version is running?
-----
-
-==== Exercise 11: List Istio Config and Report Validations
-
-Kiali validates Istio configuration objects and can surface misconfigurations that `oc get` alone would miss.
-
-. Ask your AI assistant:
-+
-[source,role="copypaste"]
-----
-List Istio config in bookinfo and tell me if anything is invalid or has Kiali validation warnings
-----
-+
-The AI should use `ossm_manage_istio_config_read` (list/get) and report:
-
-* Which Istio objects exist (VirtualServices, DestinationRules, Gateways)
-* Whether any have validation errors or KIA warnings
-* Plain-language explanation of warning vs hard error
-
-NOTE: If the namespace is fully valid, reporting "no validation errors" is a successful result.
-
-==== Exercise 12: Traffic Topology and Latency
-
-The OSSM toolset provides AI-accessible traffic graphs and metrics from Kiali, allowing SREs to visualize service-to-service traffic and identify slow hops.
-
-. Ask your AI assistant:
-+
-[source,role="copypaste"]
-----
-Show me the traffic graph and latency for bookinfo. Which hops are slowest?
-----
-+
-The AI should use `ossm_get_mesh_traffic_graph` and/or `ossm_get_metrics` to:
-
-* Report hop-level latency and error signals from live data
-* Identify which service-to-service edges are slowest
-* Give actionable next steps only when evidence supports them
-
-NOTE: If traffic volume is low, the AI should report that rather than invent spikes.
-
-==== Exercise 13: Distributed Tracing Drill-Down
-
-When troubleshooting latency or errors, distributed traces show the exact path a request took through the mesh and where time was spent.
-
-. Ask your AI assistant:
-+
-[source,role="copypaste"]
-----
-Show me recent traces for the productpage service in bookinfo and explain any slow or error traces
-----
-+
-The AI should use `ossm_list_traces` and optionally `ossm_get_trace_details` to:
-
-* List recent traces for the service
-* Identify the bottleneck span/service if slow traces exist
-* Provide clear "no traces found" guidance if the trace list is empty
-
-NOTE: If the tracing backend (Tempo) has not collected traces yet, an empty result is expected. Allow a few minutes of traffic generation before retrying.
-
-==== Exercise 14: Traffic Routing and Issue Detection
-The EAP environment pre-seeds a VirtualService for reviews that routes 100% of traffic to v1 (no red stars on the product page). The AI should detect this and be able to fix it.
-
-. Open and reload the http://istio-ingressgateway-istio-system.{openshift_cluster_ingress_domain}/productpage[Bookinfo product page^] several times and note that reviews never show any stars, red or black (only reviews-v1 is receiving traffic):
-+
-image::mcp-server-bookinfo-no-stars.png[Bookinfo product page showing reviews without stars — all traffic routed to reviews-v1,link=self,window=blank,width=100%]
-+
-You can also confirm this in the Kiali traffic graph — reviews-v2, reviews-v3, and ratings should all be idle (no traffic).
-
-. Ask your AI assistant:
-+
-[source,role="copypaste"]
-----
-The product page never shows any stars for reviews. Can you investigate the traffic routing in bookinfo and fix it so all review versions get traffic?
-----
-+
-The AI should:
-
-.. Use `ossm_manage_istio_config_read` to find the VirtualService for reviews
-.. Identify that v3 has weight 0
-.. Use `ossm_manage_istio_config` to patch the weights (with confirmation)
-.. Verify traffic distribution afterward
-
-. Refresh the http://istio-ingressgateway-istio-system.{openshift_cluster_ingress_domain}/productpage[Bookinfo product page^] several times — you should now see ratings stars appear: black stars from reviews-v2 and red stars from reviews-v3.
-+
-image::mcp-server-bookinfo-with-stars.png[Bookinfo product page showing reviews with red stars — traffic now reaching reviews-v3,link=self,window=blank,width=100%]
-
-. Check the Kiali traffic graph — you should now see traffic flowing to all three reviews versions, and the ratings service should no longer be idle (you may need to click the _Refresh_ button in the upper right if you want immediate feedback - or just wait)
-+
-image::mcp-server-kiali-graph-stars.png[Kiali traffic graph showing traffic distributed across reviews-v1 v2 and v3 with ratings now receiving traffic,link=self,window=blank,width=100%]
-
-. Leave opencode. In the opencode session, type `/exit`:
-+
-[source,role="copypaste"]
-----
-/exit
-----
-
-. To restore the original routing for other exercises:
-+
-[source,sh,role=execute]
-----
-oc apply -f - <<'EOF'
-apiVersion: networking.istio.io/v1
-kind: VirtualService
-metadata:
-  name: reviews
-  namespace: bookinfo
-  labels:
-    eap.kiali.io/test: eap-preconditions
-spec:
-  hosts:
-  - reviews.bookinfo.svc.cluster.local
-  http:
-  - route:
-    - destination:
-        host: reviews.bookinfo.svc.cluster.local
-        subset: v1
-      weight: 100
-    - destination:
-        host: reviews.bookinfo.svc.cluster.local
-        subset: v2
-      weight: 0
-    - destination:
-        host: reviews.bookinfo.svc.cluster.local
-        subset: v3
-      weight: 0
-EOF
-----
-
-==== Exercise 15: Fault Injection Troubleshooting
-
-In this exercise you will inject a fault into the Bookinfo details service and then ask the AI to diagnose and fix it.
-
-. First, apply a fault injection that returns HTTP 503 for 100% of requests to the details service:
-+
-[source,sh,role=execute]
-----
-oc apply -f - <<'EOF'
-apiVersion: networking.istio.io/v1
-kind: DestinationRule
-metadata:
-  name: details
-  namespace: bookinfo
-  labels:
-    eap.kiali.io/test: eap-preconditions
-spec:
-  host: details.bookinfo.svc.cluster.local
-  subsets:
-  - name: v1
-    labels:
-      version: v1
----
-apiVersion: networking.istio.io/v1
-kind: VirtualService
-metadata:
-  name: details
-  namespace: bookinfo
-  labels:
-    eap.kiali.io/test: eap-preconditions
-spec:
-  hosts:
-  - details.bookinfo.svc.cluster.local
-  http:
-  - route:
-    - destination:
-        host: details.bookinfo.svc.cluster.local
-        subset: v1
-      weight: 100
-    fault:
-      abort:
-        percentage:
-          value: 100
-        httpStatus: 503
-EOF
-----
-+
-Wait about 30 seconds for traffic to flow through the faulted path. Refresh the http://istio-ingressgateway-istio-system.{openshift_cluster_ingress_domain}/productpage[Bookinfo product page^] (it may take multiple refreshes) to confirm the details section shows an error:
-+
-image::mcp-server-bookinfo-details-broken.png[Bookinfo product page with details section showing an error due to fault injection,link=self,window=blank,width=100%]
-+
-In the Kiali traffic graph, you should see the edge from productpage to details turn red, indicating HTTP errors. Click on the red edge to see the error rate details.
-+
-image::mcp-server-kiali-graph-fault.png[Kiali traffic graph showing red edge from productpage to details due to 503 fault injection,link=self,window=blank,width=100%]
-
-. Reconnect to opencode with the `mcp-admin` token, continuing your previous conversation:
-+
-[source,sh,role=execute]
-----
-oc exec -it -n mcp-cli deploy/mcp-cli -- env OPENSHIFT_MCP_TOKEN=$MCP_ADMIN_TOKEN opencode --continue
-----
-
-. Now ask your AI assistant:
-+
-[source,role="copypaste"]
-----
-Users are seeing 503 errors on the Bookinfo details page. Can you investigate what's causing this and fix it?
-----
-+
-The AI should:
-
-.. Use `ossm_manage_istio_config_read` to find the VirtualService for details in the bookinfo namespace
-.. Identify the `fault.abort` block (httpStatus 503, percentage 100%)
-.. Explain how this configuration causes 503 errors
-.. Use `ossm_manage_istio_config` to remove the fault block (with confirmation)
-.. Verify the fix by checking that details requests succeed
-
-. Confirm the details section is working again by refreshing the http://istio-ingressgateway-istio-system.{openshift_cluster_ingress_domain}/productpage[Bookinfo product page^].
-+
-image::mcp-server-bookinfo-details-fixed.png[Bookinfo product page with details section restored after removing fault injection,link=self,window=blank,width=100%]
-+
-If you wait a minute or two, the Kiali traffic graph should also show the repaired service.
-
-. Leave opencode. In the opencode session, type `/exit`:
-+
-[source,role="copypaste"]
-----
-/exit
-----
-
-. Clean up any remaining resources when done:
-+
-[source,sh,role=execute]
-----
-oc delete virtualservice details -n bookinfo --ignore-not-found
-oc delete destinationrule details -n bookinfo --ignore-not-found
-----
-
-==== Exercise 16: Create an Istio Gateway
-The OSSM write tool can create Istio resources. In this exercise, the AI creates a test Gateway to verify write functionality.
-
-. Reconnect to opencode with the `mcp-admin` token, continuing your previous conversation:
-+
-[source,sh,role=execute]
-----
-oc exec -it -n mcp-cli deploy/mcp-cli -- env OPENSHIFT_MCP_TOKEN=$MCP_ADMIN_TOKEN opencode --continue
-----
-
-. Ask your AI assistant:
-+
-[source,role="copypaste"]
-----
-Create an Istio Gateway named eap-test-gateway in the istio-system namespace for HTTP traffic on port 80, using the istio ingressgateway selector
-----
-+
-The AI should:
-
-.. Use `ossm_manage_istio_config` to create the Gateway
-.. Confirm the action before proceeding (if confirmation is enabled)
-.. Report success
-
-. Ask your AI assistant to verify the Gateway was created:
-+
-[source,role="copypaste"]
-----
-Check that the Gateway eap-test-gateway exists in the istio-system namespace
-----
-
-. Verify the AI can read it back:
-+
-[source,role="copypaste"]
-----
-Show me the details of the eap-test-gateway in istio-system
-----
-
-==== Exercise 17: Delete an Istio Gateway
-After creating the test Gateway in Exercise 16, verify that the AI can also delete Istio resources.
-
-. Ask your AI assistant:
-+
-[source,role="copypaste"]
-----
-Delete the eap-test-gateway Gateway in istio-system
-----
-+
-The AI should confirm before deleting, then report success.
-+
-NOTE: AI clients are typically extra cautious with destructive operations. The MCP server includes system instructions telling AI tools to warn users and ask for explicit confirmation before deleting resources. You may need to confirm the deletion more than once — this is expected safety behavior, not a bug.
-
-. Ask your AI assistant to verify the Gateway is gone:
-+
-[source,role="copypaste"]
-----
-Check that the Gateway eap-test-gateway no longer exists in the istio-system namespace
-----
-
-==== Exercise 18: Multi-Tool Mesh Investigation
-
-This exercise combines multiple OSSM tools in a single investigation, demonstrating how AI can correlate data from mesh health, traffic graphs, tracing, and Istio config to build a complete picture.
-
-. Ask your AI assistant:
-+
-[source,role="copypaste"]
-----
-Give me a complete health report for the bookinfo application: check the mesh status, show me the traffic graph with any error rates, list any Istio config validation warnings, and show recent traces if available
-----
-+
-The AI should call multiple tools (`ossm_get_mesh_status`, `ossm_get_mesh_traffic_graph`, `ossm_manage_istio_config_read`, `ossm_list_traces`) and synthesize the results into a coherent report that includes:
-
-* Overall mesh health
-* Traffic flow and error rates between services
-* Istio configuration status and any validation issues
-* Recent trace data (if available)
-
-. You can also try asking the AI to correlate across toolsets:
-+
-[source,role="copypaste"]
-----
-Are there any service mesh issues that correlate with Prometheus alerts?
-----
-
-=== Other Things to Try
-
-* Ask the AI to shift traffic gradually: _"Route 10% of reviews traffic to v3 and monitor error rates for 2 minutes before increasing"_
-* Ask about mTLS status: _"Is mutual TLS enforced between services in bookinfo? Are there any permissive policies?"_
-* Try a capacity planning question: _"Based on current traffic patterns and resource usage in bookinfo, which services would need scaling first under 10x load?"_
-* Ask the AI to compare mesh behavior over time: _"Has the error rate for any bookinfo service changed in the last hour?"_
-* Explore cross-toolset correlation: _"Check if any service mesh latency spikes correlate with high CPU usage on the nodes running bookinfo pods"_
-
-=== Known Limitations
-
-* Bearer tokens expire (typically 24 hours) — generate a new token if you receive 401 errors
-* The metrics toolset requires the user's token to have `cluster-monitoring-view` access for Prometheus queries
-* AI safety prompting depends on the AI client respecting the `destructiveHint` tool annotation — behavior may vary across clients
-
-=== Key Takeaways
-
-* MCP servers bridge the gap between AI agents and platform APIs using a standardized protocol
-* Bearer token passthrough ensures per-user RBAC enforcement — each user's permissions are respected
-* The metrics toolset provides AI-accessible Prometheus querying for observability workflows
-* Read-only mode provides a server-level safety mechanism independent of RBAC
-* Destructive operations are annotated with safety hints that compliant AI clients use for confirmation prompts
-* The OSSM toolset enables AI-driven service mesh operations — health checks, traffic analysis, tracing, and Istio config management through Kiali
-* MCP servers can be used standalone or federated through an MCP Gateway
-
-[[mcp-gateway]]
-== MCP Gateway
-
-=== Feature Overview
-
-The MCP Gateway, part of Red Hat Connectivity Link, builds on top of the routing capabilities of Envoy — a conformance-tested implementation of the Kubernetes Gateway API — to handle the Model Context Protocol. It enables platform engineers and teams to expose MCP servers via a gateway as secure, protected services, just as they do with existing RESTful APIs. This extends the benefits of the Envoy proxy to AI agent systems that require data or need to perform actions through backend MCP servers, providing server federation, tool discovery, team-based access control, authentication, rate limiting, and policy enforcement — all without requiring changes to the backend MCP servers.
-
-----
-                          ┌─────────────────────────────────┐
-                          │        MCP Gateway              │
-  AI Clients              │  ┌───────────┐  ┌────────────┐  │    Backend MCP Servers
-  ─────────               │  │  Auth     │  │  Rate      │  │    ────────────────────
-                          │  │  Policy   │  │  Limit     │  │
-  Claude ──┐              │  │ (Keycloak)│  │ (per-user) │  │  ┌────────────────────┐
-           │   ┌───────┐  │  └───────────┘  └────────────┘  │  │ inventory (5 tools)│
-  Cursor ──┼──▶│ HTTP  │──▶   ┌──────────────────────────┐  ├─▶│ payments  (5 tools)│
-           │   │ :80   │  │   │  Tool Router + Broker    │  │  │ accounts  (5 tools)│
-  FastMCP ─┘   └───────┘  │   │  (prefix-based routing)  │  │  └────────────────────┘
-                          │   └──────────────────────────┘  │
-                          │        ▼ traces                 │  ┌──────────┐
-                          │     ┌──────┐                    │  │  Keycloak │
-                          │     │Jaeger│                    │  └──────────┘
-                          │     └──────┘                    │
-                          └─────────────────────────────────┘
-
-  user1 (team-a) ──▶ inventory + accounts tools
-  user2 (team-b) ──▶ payments tools only
-----
-
-Your environment includes:
-
-* *3 mock MCP servers* — `inventory` (warehouse management), `payments` (transaction processing), `accounts` (customer management) — each with 5 tools
-* *Federated gateway* — aggregates all servers into a single endpoint with prefix-based tool routing (`inventory_`, `payments_`, `accounts_`)
-* *Keycloak OIDC authentication* — bearer token auth with per-user rate limiting
-* *Team-based authorization* — `user1` (team-a: inventory + accounts) and `user2` (team-b: payments only) enforced via JWT claims
-* *Jaeger tracing* — distributed traces for every MCP request
-
-=== Before You Begin
-
-All commands in this section should be run in the *terminal on the right side* of this window.
-
-. If opencode is still open in the terminal from the MCP Server section, leave it. In the opencode session, type `/exit`:
-+
-[source,role="copypaste"]
-----
-/exit
-----
-
-. Verify the FastMCP CLI is available (it was pre-installed during environment provisioning):
-+
-[source,sh,role=execute]
-----
-fastmcp version
-----
-
-. Set up environment variables and persist them to `~/.bashrc` (in case your terminal session disconnects):
-+
-[source,sh,role=execute,subs="+attributes"]
-----
-export SSO_URL="https://sso.{openshift_cluster_ingress_domain}"
-export SERVER=https://mcp-gateway.{openshift_cluster_ingress_domain}/mcp
-export USER1_TOKEN=$(curl -sk "${SSO_URL}/realms/keycloak/protocol/openid-connect/token" \
-  -d "grant_type=password&client_id=mcp-gateway&client_secret=mcp-gateway-secret&username=user1&password=user1pass" \
-  | jq -r '.access_token')
-export USER2_TOKEN=$(curl -sk "${SSO_URL}/realms/keycloak/protocol/openid-connect/token" \
-  -d "grant_type=password&client_id=mcp-gateway&client_secret=mcp-gateway-secret&username=user2&password=user2pass" \
-  | jq -r '.access_token')
-
-cat >> ~/.bashrc << EOF
-export SSO_URL=$SSO_URL
-export SERVER=$SERVER
-export USER1_TOKEN=$USER1_TOKEN
-export USER2_TOKEN=$USER2_TOKEN
-EOF
-
-echo "============================================================"
-echo "Tokens generated (valid for 8 hours)"
-echo "SERVER=$SERVER"
-echo "============================================================"
-----
-+
-NOTE: If your terminal disconnects, the environment variables will be restored automatically when you reconnect.
-
-. Verify the MCP Gateway and mock servers are running:
-+
-[source,sh,role=execute]
-----
-oc get pods -n mock-mcp-servers && \
-oc get mcpserverregistrations -n mock-mcp-servers
-----
-+
-You should see `inventory`, `payments`, and `accounts` all showing `READY: True`.
-
-. Explore the Connectivity Link console plugin. The MCP Gateway console plugin extends the OpenShift web console with a dedicated UI for managing gateway resources. It provides an overview dashboard, policy management views, a policy topology graph, and API deployment tracking (API deployments are not used in this environment — only MCP Gateway resources).
-+
-Navigate to *Connectivity Link > Overview* in the OpenShift console and select *All Projects* from the project dropdown to see a dashboard of gateway health, policy counts, and HTTPRoute summary across the cluster.
-+
-image::mcp-gateway-connectivity-link-overview.png[Connectivity Link Overview dashboard showing gateway health and policy counts,link=self,window=blank,width=100%]
-+
-Then navigate to *Connectivity Link > Policy Topology* to see a visual graph of how the MCP Gateway, its HTTPRoutes for the mock MCP servers (inventory, payments, accounts), and the attached policies (AuthPolicy, RateLimitPolicy) relate to each other.
-+
-image::mcp-gateway-connectivity-link-topology.png[Connectivity Link Policy Topology showing gateway and policy relationships,link=self,window=blank,width=100%]
-
-=== Hands-on Exercises
-
-==== Exercise 1: Connect to the MCP Gateway
-
-In this exercise, you will connect to the federated MCP Gateway endpoint and verify it responds with a valid MCP handshake.
-
-. Verify the gateway rejects unauthenticated requests:
-+
-[source,sh,role=execute]
-----
-fastmcp list $SERVER --auth none
-----
-+
-You should see a connection error — the gateway returns `401 Unauthorized` without a valid token.
-
-. Now connect with your token:
-+
-[source,sh,role=execute]
-----
-fastmcp list $SERVER --auth $USER1_TOKEN
-----
-+
-You should see 17 tools listed — 5 from each of the 3 mock servers, plus 2 gateway discovery tools (`discover_tools` and `select_tools`).
-
-The gateway accepts any MCP-compatible client using the same URL and bearer token.
-
-==== Exercise 2: Discover and Invoke Federated Tools
-
-The gateway federates tools from all registered MCP servers, applying a prefix to each tool name to avoid collisions.
-
-. List all available tools:
-+
-[source,sh,role=execute]
-----
-fastmcp list $SERVER --auth $USER1_TOKEN
-----
-+
-Notice the prefixes: `inventory_`, `payments_`, `accounts_` — these map to the MCPServerRegistration names.
-
-. Call a tool from the inventory server:
-+
-[source,sh,role=execute]
-----
-fastmcp call $SERVER inventory_list_products --auth $USER1_TOKEN
-----
-+
-The gateway routes the call to the inventory mock server and returns product data.
-
-. Try another tool from a different server to verify federation:
-+
-[source,sh,role=execute]
-----
-fastmcp call $SERVER accounts_list_accounts --auth $USER1_TOKEN
-----
-
-Each tool call is routed to the correct backend server transparently. The client only needs to know the gateway endpoint. In Exercise 4, you will see how team-based authorization restricts which servers each user can access.
-
-==== Exercise 3: OIDC Authentication
-
-The gateway enforces OAuth 2.0 / OIDC authentication via Keycloak. Unauthenticated requests are rejected, and the gateway auto-discovers the OIDC configuration from the Keycloak issuer URL.
-
-. Verify the OIDC discovery endpoint:
-+
-[source,sh,role=execute,subs="+attributes"]
-----
-curl -sk ${SSO_URL}/realms/keycloak/.well-known/openid-configuration | jq '{issuer, token_endpoint, jwks_uri}'
-----
-+
-The gateway uses this endpoint to validate JWT tokens without manual JWKS configuration.
-
-. Verify that requests without a token are rejected:
-+
-[source,sh,role=execute]
-----
-fastmcp list $SERVER --auth none
-----
-+
-You should see a connection error — the gateway returns `401 Unauthorized`.
-
-. Verify that your token is accepted:
-+
-[source,sh,role=execute]
-----
-fastmcp list $SERVER --auth $USER1_TOKEN
-----
-+
-You should see the full list of 17 tools — confirming your token is valid.
-
-Tokens are issued by Keycloak and validated by the gateway's AuthPolicy — no token configuration is needed on the backend MCP servers.
-
-==== Exercise 4: Team Isolation — Role-Based Tool Authorization
-
-Access to individual tools is controlled by Keycloak groups and client roles. Each user's JWT token contains a `resource_access` claim that lists which tools they can call.
-
-* *user1* (team-a) — can access inventory + accounts tools (10 tools)
-* *user2* (team-b) — can access payments tools only (5 tools)
-
-. Query the live Keycloak configuration to see the group-to-tool mappings. This accesses the Keycloak admin API to show each user's group membership and the tools they are authorized to call — this is fully configurable through the Keycloak admin console:
-+
-[source,sh,role=execute]
-----
-ADMIN_USER=$(oc get secret keycloak-initial-admin -n keycloak -o jsonpath='{.data.username}' | base64 -d)
-ADMIN_PASS=$(oc get secret keycloak-initial-admin -n keycloak -o jsonpath='{.data.password}' | base64 -d)
-TOKEN=$(curl -sk "${SSO_URL}/realms/master/protocol/openid-connect/token" \
-  -d "grant_type=password&client_id=admin-cli&username=${ADMIN_USER}&password=${ADMIN_PASS}" \
-  | jq -r '.access_token')
-
-kc() { curl -sk -H "Authorization: Bearer ${TOKEN}" "${SSO_URL}/admin/realms/keycloak/$1"; }
-
-G='\033[0;32m' C='\033[0;36m' Y='\033[1;33m' W='\033[1;37m' R='\033[0m'
-printf "${W}%-10s %-8s %s${R}\n" "User" "Group" "Accessible Tools"
-printf "${W}%-10s %-8s %s${R}\n" "-------" "------" "----------------"
-for user in user1 user2; do
-  USER_ID=$(kc "users?username=${user}&exact=true" | jq -r '.[0].id')
-  kc "users/${USER_ID}/groups" | jq -r '.[].name' | while read group; do
-    GROUP_ID=$(kc "groups?search=${group}" | jq -r '.[0].id')
-    TOOLS=$(kc "clients" | jq -r '.[] | select(.clientId | contains("mock-mcp")) | .id' | while read cid; do
-      kc "groups/${GROUP_ID}/role-mappings/clients/${cid}" | jq -r '.[].name' 2>/dev/null
-    done | sed 's/tool://' | sort | paste -sd, -)
-    printf "${G}%-10s ${Y}%-8s ${C}%s${R}\n" "$user" "$group" "$TOOLS"
-  done
-done
-----
-+
-This shows that `user1` belongs to `team-a` and can call all inventory and accounts tools (10 tools), while `user2` belongs to `team-b` and can only call payments tools (5 tools). These mappings are enforced by the gateway's AuthPolicy using CEL expressions that inspect the JWT `resource_access` claim.
-
-. First, verify that user1 can call an inventory tool:
-+
-[source,sh,role=execute]
-----
-fastmcp call $SERVER inventory_list_products --auth $USER1_TOKEN
-----
-+
-This should succeed — user1 has inventory access.
-
-. Now try a payments tool — this should fail:
-+
-[source,sh,role=execute]
-----
-fastmcp call $SERVER payments_list_transactions --auth $USER1_TOKEN
-----
-+
-User1 does not have payments access. You should see an authorization error.
-
-. Using the `user2` token (generated in *Before You Begin*), verify user2 can call payments but not inventory:
-+
-[source,sh,role=execute]
-----
-fastmcp call $SERVER payments_list_transactions --auth $USER2_TOKEN
-----
-+
-[source,sh,role=execute]
-----
-fastmcp call $SERVER inventory_list_products --auth $USER2_TOKEN
-----
-+
-The first call should succeed; the second should fail with an authorization error.
-
-Team isolation is enforced without separate namespaces or gateways — a single federated gateway uses JWT claims to control per-tool access.
-
-==== Exercise 5: Per-User Rate Limiting
-
-The gateway enforces per-user rate limits based on the JWT `sub` claim. Each user has an independent request quota — one user hitting their limit does not affect others.
-
-. First, inspect the RateLimitPolicy that is currently in effect:
-+
-[source,sh,role=execute]
-----
-oc get ratelimitpolicy mcp-gateway-ratelimit -n mock-mcp-servers -o json | jq '.spec'
-----
-+
-Notice the `per-user` limit with `limit: 30` and `window: 1m` — this means each user is allowed 30 requests per minute. The `counters` field uses `auth.identity.sub` to track each user independently.
-
-. Now send 50 rapid requests as user1 to exceed the limit:
-+
-[source,sh,role=execute]
-----
-for i in $(seq 1 50); do
-  CODE=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 \
-    $SERVER -X POST -H "Content-Type: application/json" \
-    -H "Authorization: Bearer $USER1_TOKEN" \
-    -d '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}')
-  if [ "$CODE" = "200" ]; then
-    echo -e "Request ${i}: \033[32mHTTP ${CODE} OK\033[0m"
-  elif [ "$CODE" = "429" ]; then
-    echo -e "Request ${i}: \033[31mHTTP ${CODE} RATE LIMITED\033[0m"
-  else
-    echo -e "Request ${i}: \033[33mHTTP ${CODE}\033[0m"
-  fi
-done
-----
-+
-The first 30 requests show green `200 OK`, then requests 31+ show red `429 RATE LIMITED`.
-+
-NOTE: You may hit the rate limit before request 30 if previous exercises consumed some of your per-minute quota. The important thing is that the limit _is_ hit and you see the transition from green `200` to red `429`.
-
-. Inspect the rate limit headers returned on a 429 response:
-+
-[source,sh,role=execute]
-----
-curl -svk $SERVER -X POST -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $USER1_TOKEN" \
-  -d '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}' 2>&1 \
-  | grep -iE '< HTTP|< x-ratelimit'
-----
-+
-You should see:
-+
-* `x-ratelimit-limit: 30, 30;w=60;name="per-user"` — 30 requests per 60-second window
-* `x-ratelimit-remaining: 0` — quota exhausted
-* `x-ratelimit-reset: <seconds>` — seconds until the window resets
-
-. While user1 is rate-limited, verify that user2 can still make requests:
-+
-[source,sh,role=execute]
-----
-fastmcp list $SERVER --auth $USER2_TOKEN
-----
-+
-Each user has an independent counter.
-
-. Before continuing, increase the rate limit to 200 requests/minute so it doesn't interfere with the remaining exercises:
-+
-[source,sh,role=execute]
-----
-oc get ratelimitpolicy mcp-gateway-ratelimit -n mock-mcp-servers -o json \
-  | jq '.spec.limits["per-user"].rates[0].limit = 200' \
-  | oc replace -f -
-----
-
-==== Exercise 6: Policy Hot-Reload
-
-MCP Gateway policies can be updated at runtime without restarting the gateway. Changes take effect within 15 seconds. In this exercise, we will modify the same RateLimitPolicy from Exercise 5 and observe the new limit take effect almost immediately.
-
-. Check the current rate limit:
-+
-[source,sh,role=execute]
-----
-oc get ratelimitpolicy mcp-gateway-ratelimit -n mock-mcp-servers -o json \
-  | jq '{limit: .spec.limits["per-user"].rates[0].limit, window: .spec.limits["per-user"].rates[0].window, counter: .spec.limits["per-user"].counters[0].expression}'
-----
-
-. Update the rate limit to 5 requests/minute:
-+
-[source,sh,role=execute]
-----
-oc get ratelimitpolicy mcp-gateway-ratelimit -n mock-mcp-servers -o json \
-  | jq '.spec.limits["per-user"].rates[0].limit = 5' \
-  | oc replace -f -
-----
-
-. Wait 15 seconds, then test — you should see 429 after just 5 requests:
-+
-[source,sh,role=execute]
-----
-echo "Waiting 15 seconds for policy hot-reload..."
-sleep 15
-echo "Testing new rate limit:"
-for i in $(seq 1 10); do
-  CODE=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 \
-    $SERVER -X POST -H "Content-Type: application/json" \
-    -H "Authorization: Bearer $USER1_TOKEN" \
-    -d '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}')
-  if [ "$CODE" = "200" ]; then
-    echo -e "Request ${i}: \033[32mHTTP ${CODE} OK\033[0m"
-  elif [ "$CODE" = "429" ]; then
-    echo -e "Request ${i}: \033[31mHTTP ${CODE} RATE LIMITED\033[0m"
-  else
-    echo -e "Request ${i}: \033[33mHTTP ${CODE}\033[0m"
-  fi
-done
-----
-
-. Clean up by deleting the modified RateLimitPolicy — OpenShift GitOps (Argo CD) will automatically restore the original definition:
-+
-[source,sh,role=execute]
-----
-oc delete ratelimitpolicy mcp-gateway-ratelimit -n mock-mcp-servers
-----
-+
-Wait a moment for ArgoCD to recreate it, then verify it's back:
-+
-[source,sh,role=execute]
-----
-oc get ratelimitpolicy mcp-gateway-ratelimit -n mock-mcp-servers -o json \
-  | jq '.spec.limits["per-user"].rates[0].limit'
-----
-+
-NOTE: If the reconciliation is too slow, change the rate limit back to 200 requests/minute with this command:
-+
-[source,sh,role=execute]
-----
-oc get ratelimitpolicy mcp-gateway-ratelimit -n mock-mcp-servers -o json \
-  | jq '.spec.limits["per-user"].rates[0].limit = 200' \
-  | oc replace -f -
-----
-
-Policy changes are reconciled by the MCP Gateway operator and applied without any gateway restart or downtime.
-
-==== Exercise 7: OpenTelemetry Tracing with Jaeger
-
-The MCP Gateway emits OpenTelemetry traces for every request, providing visibility into the request flow from client through the gateway to backend MCP servers.
-
-. Generate some traffic:
-+
-[source,sh,role=execute]
-----
-fastmcp call $SERVER inventory_list_products --auth $USER1_TOKEN
-fastmcp call $SERVER accounts_list_accounts --auth $USER1_TOKEN
-fastmcp call $SERVER inventory_check_stock_alerts --auth $USER1_TOKEN
-----
-
-. Click https://jaeger-mock-mcp-servers.{openshift_cluster_ingress_domain}[Jaeger UI^] to open it, or paste the URL below into a new browser tab:
-+
-[source,text,role="copypaste",subs="+attributes"]
-----
-https://jaeger-mock-mcp-servers.{openshift_cluster_ingress_domain}
-----
-
-. Select the `mcp-gateway` service, then select `mcp-router.tool-call` from the *Operation* dropdown, and click *Find Traces*. This filters to only the tool call traces (excluding initialize and tools/list requests).
-+
-image::mcp-gateway-jaeger-traces.png[Jaeger traces for MCP Gateway,link=self,window=blank,width=100%]
-+
-You may also see the earlier rate-limited failures highlighted in red — this is expected and provides a useful view of how the gateway enforces policy.
-
-. Click on a trace with multiple spans — tool call traces show the full span hierarchy:
-+
-* `mcp-router.process` — top-level request processing
-* `mcp-router.route-decision` — broker passthrough vs tool call routing
-* `mcp-router.tool-call` — tool call with backend session management
-+
-Each span includes MCP-specific tags: `mcp.method.name`, `mcp.server` (e.g., `mock-mcp-servers/inventory`), `mcp.route`, and `mcp.session.id`.
-+
-image::mcp-gateway-jaeger-trace-detail.png[Jaeger trace detail showing span hierarchy and MCP tags,link=self,window=blank,width=100%]
-
-Traces provide end-to-end visibility into request flow, making it easy to diagnose latency issues, identify failing backends, and understand routing decisions.
-
-==== Exercise 8: Graceful Degradation
-
-When a backend MCP server becomes unavailable, the gateway gracefully removes its tools from the federated tool set while keeping other servers operational.
-
-. Verify the current tool count:
-+
-[source,sh,role=execute]
-----
-fastmcp list $SERVER --auth $USER1_TOKEN
-----
-+
-The first line of output shows `Tools (17)` — confirming all three backend servers are available.
-
-. Scale down the inventory server:
-+
-[source,sh,role=execute]
-----
-oc scale deployment inventory-mcp -n mock-mcp-servers --replicas=0
-----
-
-. Wait approximately 60 seconds for the gateway to detect the unavailability, then list tools again:
-+
-[source,sh,role=execute]
-----
-sleep 60
-fastmcp list $SERVER --auth $USER1_TOKEN
-----
-+
-The 5 `inventory_` tools should be gone, but `payments_` and `accounts_` tools continue to work normally.
-
-. Scale the inventory server back up:
-+
-[source,sh,role=execute]
-----
-oc scale deployment inventory-mcp -n mock-mcp-servers --replicas=1
-----
-+
-After approximately 60 seconds, the inventory tools will reappear.
-
-The gateway provides graceful degradation without any client-side error handling — unavailable servers are silently removed from the tool set and restored when they recover.
-
-==== Exercise 9: Connect an AI Client (opencode)
-
-MCP-compatible AI clients can connect to the gateway and interact with the mock MCP servers through natural language. So you don't need to install or pay for a client on your own machine, your environment includes an `mcp-cli` pod running https://opencode.ai[opencode^], an open source AI coding agent. It is pre-configured with the lab's LLM and with the gateway as an MCP server named `mcp-gateway`.
-
-. Verify the `mcp-cli` pod is running:
-+
-[source,sh,role=execute]
-----
-oc get pods -n mcp-cli
-----
-
-. Start opencode in the pod, passing your `user1` token from the terminal:
-+
-[source,sh,role=execute]
-----
-oc exec -it -n mcp-cli deploy/mcp-cli -- env GATEWAY_MCP_TOKEN=$USER1_TOKEN opencode
-----
-+
-The token is only set for this opencode session. opencode connects to the gateway at startup, and gateway tools appear with an `mcp-gateway_` prefix (for example `mcp-gateway_inventory_list_products`).
-+
-[IMPORTANT]
-====
-If your terminal disconnects while opencode is running, or opencode does not start (the screen stays blank), an earlier opencode session is probably still running in the `mcp-cli` pod and blocking new ones. Delete the pod — it is recreated automatically — and wait for the new one to be ready:
+[discrete]
+=== Verify
 
 [source,sh,role=execute]
 ----
-oc delete pod -n mcp-cli -l app=mcp-cli
-oc rollout status deployment/mcp-cli -n mcp-cli
+oc get ns mcp-demo-production
+oc get deploy -n mcp-demo-production
 ----
 
-Then run the start command above again.
-====
+The namespace is still there. `app-api` and `app-worker` are still listed.
 
-. Try these natural language prompts:
+[[rhacs-mcp]]
+== RHACS MCP server
+
+Lightspeed reaches Red Hat Advanced Cluster Security through `acs-mcp`. The server exposes four tools: `list_secured_clusters`, `get_clusters_with_orchestrator_cve`, `get_nodes_for_cve`, and `get_deployments_for_cve`.
+
+=== Exercise 1: Confirm the server is registered
+
+[source,sh,role=execute]
+----
+oc get deploy stackrox-mcp -n rhacs-mcp
+oc get olsconfig cluster -o jsonpath='{range .spec.mcpServers[*]}{.name}{"\n"}{end}'
+----
+
+[discrete]
+=== Verify
+
+`stackrox-mcp` is Ready. The OLSConfig list includes `acs-mcp`.
+
+=== Exercise 2: List secured clusters
+
+. In Lightspeed, paste:
 +
-* _"What products are in the warehouse inventory?"_
-* _"Are there any stock alerts I should know about?"_
-* _"Show me today's payment summary"_ — this should fail (user1 doesn't have payments access)
-* _"What is the account status for Acme Corp?"_
-* _"Check if GlobalTech Industries has enough credit for a $10,000 order"_
+[source,role=execute]
+----
+Use the ACS MCP server to list the secured clusters. For each cluster, give the name you received from the tool.
+----
 
-. Leave opencode. In the opencode session, type `/exit`:
+[discrete]
+=== Verify
+
+The reply names the hub. In this lab that cluster is `production` (`local-cluster`). It also names the spoke when the tool returns it (`aws-us`).
+
+=== Exercise 3: Follow one CVE to a node or a deployment
+
+. Paste:
 +
-[source,role="copypaste"]
+[source,role=execute]
 ----
-/exit
-----
-
-. To repeat the exercise as `user2`, start it again with `GATEWAY_MCP_TOKEN=$USER2_TOKEN` — this time the payments prompt succeeds and the inventory and accounts prompts fail.
-
-. When you are done, leave opencode. In the opencode session, type `/exit`:
-+
-[source,role="copypaste"]
-----
-/exit
+Using the ACS MCP server, pick one orchestrator CVE that affects a secured cluster. Then list the nodes or the deployments for that CVE. Quote the CVE ID and the tool result. Do not change any resources.
 ----
 
-The AI automatically discovers tools, selects the right one for each query, and routes the request through the gateway — with authentication and team isolation enforced transparently.
+[discrete]
+=== Verify
 
-=== Known Limitations
+The reply contains a CVE ID and at least one node name or one deployment name that came back from the tool.
 
-* Tool calls use hairpin routing through the gateway — the backend session is established via the gateway's internal service
-* HTTPS on the Gateway listener itself requires a wildcard TLS certificate which ACME providers reject for deeply nested OpenShift domains — TLS is instead terminated at the OpenShift router, through an edge Route in front of the gateway
-* Rate limit `Retry-After` header is not natively supported — use `x-ratelimit-reset` from the IETF draft-03 headers instead
-* Broker-level Prometheus metrics (`mcp_broker_*`) are not available in the Red Hat tech preview build
+=== Exercise 4: Confirm the same cluster in RHACS
 
-=== Key Takeaways
+. Open the *Advanced Cluster Security* tab.
+. Go to *Platform Configuration* -> *Clusters*.
+. Find the cluster name Lightspeed returned in Exercise 2.
 
-* The MCP Gateway federates multiple MCP servers behind a single authenticated endpoint
-* Team isolation is enforced via Keycloak groups and JWT claims — no separate namespaces needed
-* Per-user rate limiting uses the JWT `sub` claim for independent counters
-* Policies (auth, rate limit) can be updated at runtime without gateway restart
-* OpenTelemetry traces provide full request-level observability through Jaeger
-* Graceful degradation automatically removes unavailable servers from the tool set
-* Any MCP-compatible client (FastMCP CLI, opencode, Claude, Cursor) can connect with a URL and bearer token
+[discrete]
+=== Verify
+
+* The cluster Lightspeed named is listed in RHACS
+* You can name the CVE from Exercise 3
+
+Guest package results for `rhel10-lab-vm` stay on the virtual machine page you opened in Module 1. The four ACS MCP tools cover clusters, nodes, and deployments.
+
+[[ai-adoption-takeaways]]
+== AI Adoption takeaways
+
+* *Investigate with Lightspeed* -- The timeout is `backend-network-policy`. The inventory pods are stuck because the image tag is `laetst`. The catalog pod is Running because its readiness probe has nothing to answer.
+* *Read the run, then decide* -- The agentic system analyzes `PodDisruptionBudgetLimit` on its own. Execution stays manual until you approve it. Leave it unapproved here.
+* *Use the OpenShift MCP server* -- Lightspeed can list pods, read the failing pod's logs, and query CPU for `mcp-demo-production`. Deny the namespace delete.
+* *Use the RHACS MCP server* -- `acs-mcp` lists secured clusters and the nodes or deployments for an orchestrator CVE. Match that cluster in the RHACS console.
+
+[.text-center]
+image::https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExcWtnYWVvd3NmdHB6NXhkZjE1N3BzdGpyZG5vajIzeTY2NDE5a2J6NiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3og0ICZh82LEsNjHoc/giphy.gif[Celebration, width=400, link=self, window=blank]
 
 Proceed to xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty].

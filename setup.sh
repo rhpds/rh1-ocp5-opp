@@ -11,6 +11,7 @@
 #   insecure demo applications on both clusters
 #   patient-portal on both clusters, and the Fleet Management application
 #   that places it (skupper-patient-demo)
+#   Module 2 fixtures on local-cluster (troubleshooting apps, demo logs, demo CPU)
 #
 # Re-running is safe. Pass --check to report gaps without changing anything.
 
@@ -325,6 +326,34 @@ deploy_patient_portal() {
   done
 }
 
+deploy_module2_fixtures() {
+  local manifest="${REPO_ROOT}/setup/module-02/fixtures.yaml"
+  local ctx="local-cluster"
+  if [[ ! -f "$manifest" ]]; then
+    fail "Module 2 fixtures are missing at ${manifest}"
+    return 0
+  fi
+  context_exists "$ctx" || return 0
+  if [[ "$CHECK_ONLY" -eq 1 ]]; then
+    if oc_ctx "$ctx" get deploy frontend -n service-mesh >/dev/null 2>&1 \
+      && oc_ctx "$ctx" get pod failing-pod -n mcp-demo-logs >/dev/null 2>&1 \
+      && oc_ctx "$ctx" get deploy app-api -n mcp-demo-production >/dev/null 2>&1; then
+      log "Module 2 fixtures are present on ${ctx}"
+    else
+      fail "Module 2 fixtures are not deployed on ${ctx}"
+    fi
+    return 0
+  fi
+  log "Deploying Module 2 fixtures on ${ctx}"
+  if ! oc_ctx "$ctx" apply -f "$manifest"; then
+    fail "Failed to deploy Module 2 fixtures on ${ctx}"
+    return 0
+  fi
+  if ! oc_ctx "$ctx" get deploy frontend -n service-mesh >/dev/null 2>&1; then
+    fail "service-mesh frontend was not created on ${ctx}"
+  fi
+}
+
 place_patient_portal() {
   local gitops="${REPO_ROOT}/setup/gitops/patient-portal.yaml"
   if [[ ! -f "$gitops" ]]; then
@@ -358,6 +387,7 @@ main() {
   deploy_insecure_apps
   deploy_patient_portal
   place_patient_portal
+  deploy_module2_fixtures
 
   echo
   if [[ ${#FAILURES[@]} -eq 0 ]]; then

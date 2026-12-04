@@ -1,58 +1,72 @@
 ---
-# Module 2 says these applications are already on the cluster.
-# ImagePullBackOff in inventory is an intentional fixture, so any pod counts.
+# Module 2 fixtures deployed by setup.sh on the hub.
+# inventory ImagePullBackOff, catalog not-ready, and user-imports Pending
+# are intentional, so this check only requires the objects to exist.
 
-- name: "AI | Get pods in troubleshooting namespaces"
+- name: "AI | Get Module 2 workloads"
   kubernetes.core.k8s_info:
-    api_version: v1
-    kind: Pod
-    namespace: "{{ item }}"
+    api_version: "{{ item.api }}"
+    kind: "{{ item.kind }}"
+    name: "{{ item.name }}"
+    namespace: "{{ item.namespace }}"
   loop:
-    - payments
-    - catalog-service
-    - inventory
-    - service-mesh
-  register: hc_ai_pods
+    - { api: apps/v1, kind: Deployment, name: frontend, namespace: service-mesh }
+    - { api: apps/v1, kind: Deployment, name: backend, namespace: service-mesh }
+    - { api: networking.k8s.io/v1, kind: NetworkPolicy, name: backend-network-policy, namespace: service-mesh }
+    - { api: apps/v1, kind: Deployment, name: inventory-app, namespace: inventory }
+    - { api: policy/v1, kind: PodDisruptionBudget, name: inventory-app-pdb, namespace: inventory }
+    - { api: apps/v1, kind: Deployment, name: catalog-index-service, namespace: catalog-service }
+    - { api: apps/v1, kind: Deployment, name: user-profile-import, namespace: user-imports }
+    - { api: v1, kind: Pod, name: healthy-pod, namespace: mcp-demo-logs }
+    - { api: v1, kind: Pod, name: failing-pod, namespace: mcp-demo-logs }
+    - { api: apps/v1, kind: Deployment, name: app-api, namespace: mcp-demo-production }
+    - { api: apps/v1, kind: Deployment, name: app-worker, namespace: mcp-demo-production }
+    - { api: monitoring.coreos.com/v1, kind: PrometheusRule, name: inventory-pdb, namespace: inventory }
+    - { api: monitoring.coreos.com/v1, kind: PrometheusRule, name: catalog-service-alerts, namespace: catalog-service }
+    - { api: monitoring.coreos.com/v1, kind: PrometheusRule, name: user-imports-alerts, namespace: user-imports }
+  register: hc_ai_objects
   ignore_errors: true
 
-- name: "AI | Record failure if a troubleshooting namespace has no pods"
+- name: "AI | Record failure if a Module 2 fixture is missing"
   ansible.builtin.set_fact:
-    hc_failures: "{{ hc_failures + ['ai: namespace ' + item.item + ' is missing or has no pods'] }}"
-  loop: "{{ hc_ai_pods.results | default([]) }}"
+    hc_failures: "{{ hc_failures + ['ai: ' + item.item.kind + '/' + item.item.name + ' missing in ' + item.item.namespace] }}"
+  loop: "{{ hc_ai_objects.results | default([]) }}"
   loop_control:
-    label: "{{ item.item | default('namespace') }}"
+    label: "{{ item.item.namespace | default('namespace') }}/{{ item.item.name | default('object') }}"
   when: >-
     item is failed or
     item.resources | default([]) | length == 0
 
-- name: "AI | Get MCP server registrations"
+- name: "AI | Get the OpenShift MCP server shipped with Lightspeed"
   kubernetes.core.k8s_info:
-    api_version: mcp.kuadrant.io/v1alpha1
-    kind: MCPServerRegistration
-    name: "{{ item }}"
-    namespace: mock-mcp-servers
-  loop:
-    - inventory
-    - payments
-    - accounts
-  register: hc_ai_mcp
+    api_version: apps/v1
+    kind: Deployment
+    name: openshift-mcp-server
+    namespace: openshift-lightspeed
+  register: hc_ai_ocp_mcp
   ignore_errors: true
 
-- name: "AI | Record failure if an MCP server registration is not Ready"
+- name: "AI | Record failure if the OpenShift MCP server is not ready"
   ansible.builtin.set_fact:
-    hc_failures: "{{ hc_failures + ['ai: MCPServerRegistration ' + item.item + ' not Ready in mock-mcp-servers'] }}"
-  loop: "{{ hc_ai_mcp.results | default([]) }}"
-  loop_control:
-    label: "{{ item.item | default('registration') }}"
+    hc_failures: "{{ hc_failures + ['ai: Deployment openshift-mcp-server not ready in openshift-lightspeed'] }}"
   when: >-
-    item is failed or
-    item.resources | default([]) | length == 0 or
-    (
-      (
-        item.resources[0].status.conditions | default([])
-        | selectattr('type', 'equalto', 'Ready')
-        | selectattr('status', 'equalto', 'True')
-        | list | length == 0
-      )
-      and (item.resources[0].status.ready | default('') | string | lower) != 'true'
-    )
+    hc_ai_ocp_mcp is failed or
+    hc_ai_ocp_mcp.resources | default([]) | length == 0 or
+    (hc_ai_ocp_mcp.resources[0].status.readyReplicas | default(0) | int) < 1
+
+- name: "AI | Get the RHACS MCP server"
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: stackrox-mcp
+    namespace: rhacs-mcp
+  register: hc_ai_acs_mcp
+  ignore_errors: true
+
+- name: "AI | Record failure if the RHACS MCP server is not ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: Deployment stackrox-mcp not ready in rhacs-mcp'] }}"
+  when: >-
+    hc_ai_acs_mcp is failed or
+    hc_ai_acs_mcp.resources | default([]) | length == 0 or
+    (hc_ai_acs_mcp.resources[0].status.readyReplicas | default(0) | int) < 1

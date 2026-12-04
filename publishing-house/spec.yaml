@@ -23,7 +23,7 @@ spec:
   title: "LB1066: OpenShift 5 for Virtualization, AI, and Sovereignty"
   learning_objectives:
     - "Deploy a Hosted Control Plane (HCP) cluster in an EMEA region using Red Hat Advanced Cluster Management and verify it is registered in the fleet inventory"
-    - "Use OpenShift Lightspeed for agentic troubleshooting, and call cluster and security APIs through an MCP server and the MCP gateway"
+    - "Use OpenShift Lightspeed for agentic troubleshooting, and call the OpenShift MCP server and the RHACS MCP server through Lightspeed"
     - "Attest patient-portal nodes and the frontend with Zero Trust Workload Identity Manager, enforce TLS on the frontend route and rotate its service certificate, enforce an RHACS runtime behavior policy on that workload and verify it, then apply an RHACM policy on local-cluster and aws-us and verify the policy is compliant"
     - "Observe and verify real-time runtime security enforcement by triggering a RHACS policy violation and confirming pod termination"
     - "Build a container image from a Red Hat UBI golden base image and push it to a private Red Hat Quay registry"
@@ -108,12 +108,12 @@ approval_checklist:
     prerequisites_verifiable: false
     assessment_strategy: ""
     catalog_gap: ""
-    design_overview: "This advanced lab covers sovereign cloud architecture using the full Red Hat OpenShift Platform Plus suite across a three-cluster fleet (hub, EMEA HCP, and US managed cluster). Content is organized into three modules, Virtualization, AI Adoption, and Security and Sovereignty, plus an optional extra for Lightwell and image signing. In Security and Sovereignty, students start at node attestation, attest the workload, enforce TLS on its route, verify an RHACS behavior policy, and finish with RHACM cluster policy. They also use OpenShift Lightspeed for agentic troubleshooting, the MCP server, and the MCP gateway. Module 3 ends with a policy takeaway and a link to the Lightwell extra."
+    design_overview: "This advanced lab covers sovereign cloud architecture using the full Red Hat OpenShift Platform Plus suite across a three-cluster fleet (hub, EMEA HCP, and US managed cluster). Content is organized into three modules, Virtualization, AI Adoption, and Security and Sovereignty, plus an optional extra for Lightwell and image signing. In Security and Sovereignty, students start at node attestation, attest the workload, enforce TLS on its route, verify an RHACS behavior policy, and finish with RHACM cluster policy. They also use OpenShift Lightspeed for agentic troubleshooting, the OpenShift MCP server, and the RHACS MCP server. Module 3 ends with a policy takeaway and a link to the Lightwell extra."
     module_summaries:
       - title: "Virtualization"
         overview: "Students create an HCP/EMEA cluster via RHACM, then create a RHEL virtual machine named rhel9-lab-vm. OpenShift Lightspeed creates it first. If Lightspeed does not leave the machine running, students create the same machine from the RHEL 9 template. They then confirm the hub cluster is compliant through the Compliance Operator and RHACS, and review vulnerabilities for that virtual machine in RHACS or by asking Lightspeed to query RHACS. The EMEA cluster continues provisioning while students move on."
       - title: "AI Adoption"
-        overview: "Students follow the OpenShift 5 First Look exercises: agentic troubleshooting, an MCP server for OpenShift and RHACS, and the MCP gateway in Red Hat Connectivity Link."
+        overview: "Students use OpenShift Lightspeed for four troubleshooting exercises on fixtures setup.sh deploys, then four OpenShift MCP exercises and four RHACS MCP exercises. Execution of agentic runs stays manual."
       - title: "Security and Sovereignty"
         overview: "The patient-portal application is already deployed on local-cluster and aws-us. Students attest the nodes with ZTWIM, attest the frontend on those nodes, enforce TLS on the frontend route and rotate the service certificate, enforce an RHACS runtime behavior policy and verify the pod is killed, then apply an RHACM policy to both clusters and verify it is compliant. The module ends with a policy takeaway and a link to the Lightwell extra."
       - title: "Extra: Lightwell and trusted software supply chain"

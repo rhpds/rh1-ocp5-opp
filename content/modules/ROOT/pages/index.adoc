@@ -17,7 +17,7 @@ By the end of the lab, you'll have a practical blueprint for management and secu
 The modules follow that path. Through hands-on activities, you will:
 
 * Create a virtual machine with OpenShift Lightspeed and apply `rhel10-lab-vm` so RHACS can scan the guest
-* Investigate application issues with agentic troubleshooting, then call cluster and security APIs through an MCP server and the MCP gateway
+* Investigate application issues with agentic troubleshooting, then call the OpenShift MCP server and the RHACS MCP server through Lightspeed
 * Attest the node and the patient-portal frontend, enforce TLS on its route and rotate the service certificate, then enforce a runtime behavior policy and a cluster policy and verify each one
 * Use RHACS to watch runtime behavior and enforce a guardrail that limits the attack surface
 * Optionally pin a Lightwell rebuild and sign a patient-portal image built from a Universal Base Image
@@ -36,7 +36,7 @@ Before beginning this lab, you should have:
 This lab is organized into three modules, plus an optional extra:
 
 * xref:module-01-virtualization.adoc[Module 1: Virtualization] - Create a virtual machine with OpenShift Lightspeed, apply `rhel10-lab-vm`, then check compliance and vulnerabilities in RHACS
-* xref:module-02-ai-adoption.adoc[Module 2: AI Adoption] - Agentic troubleshooting, MCP server, and MCP gateway
+* xref:module-02-ai-adoption.adoc[Module 2: AI Adoption] - Agentic troubleshooting, the OpenShift MCP server, and the RHACS MCP server
 * xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty] - Node and workload attestation, TLS on the route, a verified behavior policy, then cluster policy for the application that is already running
 * xref:module-04-extra.adoc[Extra Work - Trusted Software Supply Chain] - Lightwell and the trusted software supply chain, about 30 minutes
 * xref:conclusion.adoc[Conclusion] - Summary, key takeaways, and next steps
