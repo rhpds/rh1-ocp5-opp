@@ -294,13 +294,13 @@ The reply names the hub. In this lab that cluster is `production` (`local-cluste
 +
 [source,role=execute]
 ----
-Using the ACS MCP server, pick one orchestrator CVE that affects a secured cluster. Then list the nodes or the deployments for that CVE. Quote the CVE ID and the tool result. Do not change any resources.
+Use the ACS MCP server to list the deployments affected by CVE-2021-44228. For each one, give the deployment name, the namespace, and the cluster. Do not change any resources.
 ----
 
 [discrete]
 === Verify
 
-The reply contains a CVE ID and at least one node name or one deployment name that came back from the tool.
+The reply names deployment `log4shell` in namespace `log4shell` on `production` and on `aws-us`.
 
 === Exercise 4: Confirm the same cluster in RHACS
 
