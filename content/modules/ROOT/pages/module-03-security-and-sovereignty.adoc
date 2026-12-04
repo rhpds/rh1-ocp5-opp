@@ -223,7 +223,7 @@ oc --context local-cluster exec -n patient-portal patient-portal-unattested -c i
   openssl x509 -in /opt/spiffe-certs/svid.0.pem -noout -ext subjectAltName
 ----
 +
-. On the attested pod, require a client certificate and talk to that listener from the same workload. The call with the SVID succeeds. The call without it fails. `sleep` keeps the server running until both clients finish, because `openssl s_server` exits when its input closes:
+. On the attested pod, require a client certificate and talk to that listener from the same workload. The call with the SVID succeeds. The call without it fails. `sleep` on the server keeps the listener up until both clients finish, because `openssl s_server` exits when its input closes. `sleep` on the client without a certificate keeps that connection open long enough to print `certificate required`:
 +
 [source,role="execute"]
 ----
@@ -240,7 +240,7 @@ echo | openssl s_client -connect 127.0.0.1:8443 \
   -key /opt/spiffe-certs/svid.0.key \
   -CAfile /opt/spiffe-certs/bundle.0.pem -brief
 echo "=== no client certificate ==="
-echo | openssl s_client -connect 127.0.0.1:8443 \
+sleep 1 | openssl s_client -connect 127.0.0.1:8443 \
   -CAfile /opt/spiffe-certs/bundle.0.pem -brief || true
 '
 ----
