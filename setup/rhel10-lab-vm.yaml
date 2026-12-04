@@ -1,6 +1,5 @@
-# Recovery manifest for the Module 1 Red Hat Enterprise Linux 10 guest.
-# opp-config does not apply this file. Use it from the lab terminal when the
-# template wizard does not leave rhel10-lab-vm Running in rhel-webserver.
+# Module 1 Red Hat Enterprise Linux 10 guest.
+# Students apply this file from the lab terminal. opp-config does not apply it.
 #
 # Secret rhel-webserver-cloudinit is already in this project. First boot
 # registers with Red Hat, starts the RHACS 5.0 roxagent, and updates packages.
