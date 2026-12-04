@@ -2,13 +2,11 @@
 = AI Adoption
 :page-toclevels: 3
 
-This module is the OpenShift 5 First Look path for the agentic features. Work through the three sections in order.
+This module is the OpenShift 5 paths for the agentic features. Work through the three sections in order.
 
 * <<agentic-troubleshooting,Agentic Troubleshooting>> — Automated root-cause analysis and remediation of application issues triggered by alerts
 * <<mcp-server,MCP Server>> — Model Context Protocol servers for OpenShift and ACS, enabling AI agents to interact with cluster and security APIs
 * <<mcp-gateway,MCP Gateway>> — Part of Red Hat Connectivity Link, providing federated MCP access, team isolation, authentication, and policy enforcement
-
-Start with <<agentic-troubleshooting,Agentic Troubleshooting>>.
 
 [[agentic-troubleshooting]]
 == Agentic Troubleshooting
