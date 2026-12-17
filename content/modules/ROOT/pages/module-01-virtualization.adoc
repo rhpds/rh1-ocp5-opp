@@ -22,7 +22,10 @@ Red Hat Advanced Cluster Management for Kubernetes (RHACM) lets you see those wo
 
 .Procedure
 . In the OpenShift console, open the perspective menu at the top of the navigation and select *Fleet virtualization*.
-. Open *OpenShift Lightspeed* from the button at the bottom right of the console.
+. Open *OpenShift Lightspeed* from the button at the bottom right of the console. Leave the mode on *Ask*.
++
+.OpenShift Lightspeed on the VirtualMachines page
+image::01-lightspeed-open.png[Fleet virtualization VirtualMachines page with the OpenShift Lightspeed panel open in Ask mode,link=self,window=blank,width=100%]
 . Paste this prompt:
 +
 [source,role="execute"]
@@ -31,7 +34,10 @@ Use the vm_create tool. Do not use vm_create_from_template and do not look for a
 ----
 +
 . Read the reply before you approve anything. Accept the call only when the tool is `vm_create`, the name is `rhel9-lab-vm`, the namespace is `default`, and the workload is `rhel9`. Approve that call once. Deny a later call that changes the name or the workload.
-. If Lightspeed shows an *Apply* or *Create* action, approve it. Wait until the virtual machine status is *Running*. This can take a few minutes.
+. If Lightspeed shows an *Apply* or *Create* action, approve it. Wait until the virtual machine status is *Running*. This can take a few minutes. The reply names `rhel9-lab-vm` in the `default` namespace, with workload `rhel9` and size `small`.
++
+.Lightspeed confirms rhel9-lab-vm
+image::01-lightspeed-vm-created.png[Lightspeed confirms rhel9-lab-vm was created in the default namespace with workload rhel9 and size small,link=self,window=blank,width=100%]
 
 [discrete]
 === Verify
@@ -53,7 +59,8 @@ default     rhel9-lab-vm   22s   Running   True
 
 If `rhel9-lab-vm` is missing, or Lightspeed only described the steps, create it from the template.
 
-.Optionally: Create the same workload from a template (If there are AI issues)
+
+.*Optionally: Create the same workload from a template (If there are AI issues)*
 [%collapsible]
 ====
 If you have a virtual machine that is already running, leave this closed.
@@ -95,24 +102,37 @@ default     rhel9-lab-vm   22s   Running   True
 [[rhel10-template]]
 == Apply the Red Hat Enterprise Linux 10 virtual machine
 
-`rhel9-lab-vm` is the guest created from the Red Hat Enterprise Linux 9 template but let's make a more secure version. 
+Ok. So you used AI to create a VM, but let's make a more secure version and manage our VMs as code. To do this, you will need to add the RHACS agent to the VM and ensure some basic security policies are in place.
 
-RHACS package results come from a guest that is registered with Red Hat and is running the RHACS 5.0 guest agent. `rhel10-lab-vm` does that work at first boot. The manifest attaches the lab Red Hat credentials, enables the RHEL 10 repositories, starts the guest agent, and updates packages.
+With RHACS, package results come from a guest that is registered with Red Hat and is running the RHACS 5.0 guest agent. `rhel10-lab-vm` does that work at first boot. The manifest attaches the lab Red Hat credentials, enables the RHEL 10 repositories, starts the guest agent, and updates packages.
 
 [discrete]
-=== Create the virtual machine
+=== Create the virtual machine with the RHACS agent
 
 .Procedure
 . In the *Terminal* tab, run:
 +
 [source,role="execute"]
 ----
-cd ~/rh1-ocp5-opp
-oc delete vm,dv,pvc rhel10-lab-vm -n rhel-webserver --ignore-not-found --wait=true --timeout=180s
-oc apply -f setup/rhel10-lab-vm.yaml
+oc apply -f ~/rh1-ocp5-opp/setup/rhel10-lab-vm.yaml
 ----
 +
-. Wait until the virtual machine is Running. First boot continues after that. The guest registers, starts the guest agent, and updates packages while you run the compliance scan. Leave `rhel10-lab-vm` running.
+console output:
++
+----
+[lab-user@bastion ~]$ oc apply -f ~/rh1-ocp5-opp/setup/rhel10-lab-vm.yaml
+virtualmachine.kubevirt.io/rhel10-lab-vm created
+----
++
+. While you wait for the the virtual machine to come up. Let's take a look at the manifest and see what it does.
+
+[source,role="execute"]
+----
+cat ~/rh1-ocp5-opp/setup/rhel10-lab-vm.yaml
+----
++
+
+NOTE: There are a lot more configuration option available to the administrators. From 'architecture: amd64' to 'affinity: anti-affinity' to 'node selector' to 'tolerations'.
 
 [discrete]
 === Verify
@@ -135,11 +155,16 @@ rhel10-lab-vm   22s   Running   True
 
 == Compliance for the virtualization workload
 
-Scan the hub cluster that runs the virtual machines. RHACS shows the Compliance Operator results for the CIS Red Hat OpenShift Virtual Machine Extension Benchmark. `ocp4-cis-vm-extension` checks the virtualization service and `ocp4-cis-vm-extension-node` checks the nodes that run virtual machines.
+*Now we have two virtual machines, but we need to ensure they are compliant.*
+
+With the CIS Red Hat OpenShift Virtual Machine Extension Benchmark you can scan the clusters that runs OpenShift Virtualization for their compliance posture.
 
 .Procedure
-. Open the *Advanced Cluster Security* tab.
-. Go to *Compliance* -> *OpenShift Schedules*.
+. Open the *Red Hat Advanced Cluster Security* tab.
+. Go to *Compliance* -> *OpenShift Schedules*. The page lists no schedules until you create one.
++
+.OpenShift Schedules with no scans yet
+image::01-rhacs-openshift-schedules.png[RHACS Compliance OpenShift Schedules page with no scan schedules and the Create scan schedule button,link=self,window=blank,width=100%]
 . Click *Create scan schedule* and enter:
 +
 Name:
@@ -158,60 +183,71 @@ OpenShift Virtualization compliance scan for the cluster that hosts the virtual 
 +
 * *Frequency*: Daily
 * *Time*: 00:00 UTC
++
+.Scan schedule parameters for virt-host-compliance
+image::01-rhacs-scan-schedule-parameters.png[Create scan schedule step Set parameters, with name virt-host-compliance, Daily frequency, and time 00:00 UTC,link=self,window=blank,width=100%]
 . Click *Next*.
 . Select the hub cluster. In this lab it is listed as *production* (`local-cluster`).
+. Click *Next*.
+. Select both clusters, aws-us & production (aka local-cluster)
 . Click *Next*.
 . Add these profiles:
 +
 * `ocp4-cis-vm-extension`
 * `ocp4-cis-vm-extension-node`
 . Click *Next*. Skip the delivery destination.
-. Click *Next*, review the schedule, and click *Save*.
-. On the schedule, open the actions menu and select *Run scan*.
+. Click *Next*. On *Review*, confirm the name `virt-host-compliance`, clusters `aws-us` and `production`, and both virtualization profiles. Then click *Save*.
++
+.Review the virt-host-compliance schedule
+image::01-rhacs-scan-schedule-review.png[Review step for virt-host-compliance, with clusters aws-us and production and profiles ocp4-cis-vm-extension and ocp4-cis-vm-extension-node,link=self,window=blank,width=100%]
 . When the scan finishes, open *Compliance* -> *OpenShift Coverage*.
 . Open the `ocp4-cis-vm-extension` results and confirm *production* (`local-cluster`) is listed. Note whether the checks pass or fail.
 
-[NOTE]
-====
-If *Create scan schedule* is unavailable, or `ocp4-cis-vm-extension` is not in the profile list, open *Compliance* -> *OpenShift Coverage* and review the latest virtualization result for *production*. Those results still come from the Compliance Operator through RHACS. Continue with that view.
-====
 
 [discrete]
-=== Verify
+=== Verify Compliance
 
 * A compliance result exists for `ocp4-cis-vm-extension` on the hub cluster that runs the virtual machines
 * You can point to at least one passing or failing check in that profile
-* `rhel9-lab-vm` and `rhel10-lab-vm` are still Running
 
 [[virt-workload-vulnerabilities]]
 
 == Vulnerability management for the virtual machine
 
-VM? Check.
+VM up and running? Check.
 
-Compliance? Check.
+Compliance scan running? Check.
 
-Vulnerabilities? Let's do it.
+Vulnerabilities INSIDE the virtual machine? You're on it.
 
-The first boot of `rhel10-lab-vm` registers the guest with Red Hat, starts the RHACS 5.0 guest agent, and runs `dnf update`. RHACS lists DNF packages from Red Hat repositories on this page. The scan refreshes about every 4 hours, so the list can stay empty during the lab.
+That first boot of `rhel10-lab-vm` registers the VM with Red Hat, starts the RHACS 5.0 guest agent, and runs `dnf update`. RHACS lists DNF packages from Red Hat repositories inside the RHACS UI.
 
 [discrete]
 === Review vulnerabilities in RHACS
 
 .Procedure
-. In the *Advanced Cluster Security* tab, go to *Vulnerability Management* -> *Results*.
-. Select *Virtual Machines*.
-. The page opens on *CVEs*. Click *Virtual Machines*, next to *CVEs*, to switch to the virtual machine list.
-. If `rhel10-lab-vm` is listed, open it and stay on the *Vulnerabilities* tab. Note the severity, the affected package, and the fix version when one is listed.
+. In the *Advanced Cluster Security* tab, go to *Vulnerability Management* -> *Results*. The page opens on *User Workloads*.
 +
-If the list is empty, the guest is still registering or the scan has not refreshed. The page says system packages are scanned only after registration and a DNF transaction, and that results refresh every 4 hours. Leave `rhel10-lab-vm` running. `rhel9-lab-vm` is not registered with Red Hat, so it does not produce these package findings.
+.User workload vulnerabilities
+image::01-rhacs-user-workload-vulnerabilities.png[Vulnerability Management Results on User Workloads, showing the observed CVE list,link=self,window=blank,width=100%]
+. Select *Virtual Machines*.
+. The page opens on *CVEs*. Click *Virtual Machines*, next to *CVEs*, to switch to the virtual machine list. `rhel10-lab-vm` has scanned components and CVEs. `rhel9-lab-vm` shows no scanned components, because the RHACS guest agent is only installed on `rhel10-lab-vm`.
++
+.Virtual machine vulnerabilities for both guests
+image::01-rhacs-virtual-machine-vulnerabilities.png[Virtual Machines view with rhel10-lab-vm scanned in rhel-webserver and rhel9-lab-vm showing 0 scanned components in default,link=self,window=blank,width=100%]
++
+. If `rhel10-lab-vm` is listed, open it and stay on the *Vulnerabilities* tab. Note the severity, the affected package, and the fix version when one is listed. A critical finding on this guest is `CVE-2026-99362` in `kernel`, fixed in `6.12.0-264.22.1.el10_3` by `RHSA-2026:105695`.
++
+.A fixable critical finding on rhel10-lab-vm
+image::01-rhacs-rhel10-cve-detail.png[Expanded critical CVE-2026-99362 on rhel10-lab-vm, affecting kernel and fixed in 6.12.0-264.22.1.el10_3,link=self,window=blank,width=100%]
+
+
 
 [discrete]
 === Verify
 
 * You opened *Vulnerability Management* -> *Results* -> *Virtual Machines*
 * You opened the *Virtual Machines* view next to *CVEs*
-* `rhel10-lab-vm` is still Running
 
 [[virtualization-takeaways]]
 == Virtualization takeaways
