@@ -2,9 +2,13 @@
 
 = Virtualization
 
-Most enterprise workloads still run as virtual machines. OpenShift Virtualization runs those machines on the same platform as containers, so modernization is a step you take one application at a time. Placement, policy, and security move onto the fleet you are already operating, which is the work in this module.
+Most enterprise workloads still run as virtual machines, and for good reason. The security, monolithic nature of virtual machines makes them a great choice for many workloads. 
 
-The savings come from the second stack you no longer have to keep. A dedicated hypervisor platform has its own licenses, management tools, and operating skills. The virtual machine on OpenShift uses the workers, the fleet control plane, and the security tooling you already pay for. One platform carries the workload you are modernizing and the containers and AI applications you build next.
+*At Red Hat, we want to provide the flexibility to run and manage both virtual machines and containers on a single platform.*
+
+With OpenShift Virtualization, modernization is a step you take one application at a time. Placement, policy, and security move onto the fleet you are already operating, which is the work in this module.
+
+The cost savings come from the second stack you no longer have to keep. A dedicated hypervisor platform has its own licenses, management tools, and operating skills. The virtual machine on OpenShift uses the workers, the fleet control plane, and the security tooling you already pay for. One platform carries the workload you are modernizing and the containers and applications you build next.
 
 [[multi-env-workloads]]
 == Multi-environment Workload Creation, Management, and Observability
@@ -49,10 +53,10 @@ default     rhel9-lab-vm   22s   Running   True
 
 If `rhel9-lab-vm` is missing, or Lightspeed only described the steps, create it from the template.
 
-[discrete]
-=== Optionally: Create the same workload from a template (AI issues)
-
-If you have a virtual machine that is already running, skip this procedure.
+.Optionally: Create the same workload from a template (If there are AI issues)
+[%collapsible]
+====
+If you have a virtual machine that is already running, leave this closed.
 
 .Procedure
 . Open the perspective menu and select *Fleet virtualization*.
@@ -72,8 +76,7 @@ rhel9-lab-vm
 . Click *Next*. Leave *Start this VirtualMachine after creation* selected.
 . Click *Create VirtualMachine* and wait until the virtual machine is Running.
 
-[discrete]
-=== Verify
+*Verify*
 
 [source,role="execute"]
 ----
@@ -87,6 +90,7 @@ Expected output is the virtual machine you just created. Status should be `Runni
 NAMESPACE   NAME           AGE   STATUS    READY
 default     rhel9-lab-vm   22s   Running   True
 ----
+====
 
 [[rhel10-template]]
 == Apply the Red Hat Enterprise Linux 10 virtual machine

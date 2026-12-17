@@ -1,6 +1,5 @@
 * xref:index.adoc[Intro - OpenShift 5 Virtualization and AI]
-** xref:index.adoc#introduction[Introduction]
-** xref:index.adoc#what-youll-learn[What You Will Learn]
+** xref:index.adoc#introduction[Why OpenShift 5?]
 ** xref:index.adoc#prerequisites[Prerequisites]
 ** xref:index.adoc#lab-modules[Lab Modules]
 ** xref:index.adoc#getting-started[Getting Started]
