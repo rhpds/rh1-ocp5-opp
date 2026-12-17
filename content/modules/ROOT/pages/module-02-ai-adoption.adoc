@@ -1,13 +1,53 @@
 [[ai-adoption]]
 = AI Adoption
 
-`setup.sh` has already placed a few small applications on `local-cluster` for this module. Work through the three sections in order. Each section has four exercises, and each exercise uses OpenShift Lightspeed or a command you can check yourself.
+OpenShift 5 unlocks a lot of new capabilities for bringing AI into your OpenShift clusters to help you navigate the various day-to-day issues that you may encounter. With OpenShift Lightspeed, you can bring your own models to the table to help you troubleshoot issues in your cluster.
 
-* <<agentic-troubleshooting,Agentic Troubleshooting>> — Ask Lightspeed to investigate a timeout, a bad image, and a pod that never becomes ready, then read the agentic run for the critical alert
-* <<mcp-server,MCP Server>> — Ask Lightspeed to list pods, read logs, and query CPU, then stop it from deleting a namespace
-* <<rhacs-mcp,RHACS MCP server>> — Ask Lightspeed to list secured clusters and the nodes or deployments for a CVE, then confirm that cluster in the RHACS console
+In this module, you will take advantage of a OpenSHift environment that has been setup with API credentials to a hyperscaler. You've already seen a little bit of that functionality in the first module.
 
-OpenShift Lightspeed in this cluster uses two MCP servers. The OpenShift MCP server is the one the Lightspeed operator installs in `openshift-lightspeed`. Its toolsets are core, config, helm, observability/metrics, observability/traces, kubevirt, and netobserv. The RHACS MCP server is `stackrox-mcp` in `rhacs-mcp`. Its tools list secured clusters and the nodes and deployments tied to orchestrator CVEs.
+Let's diver a little deeper.
+
+[discrete]
+=== Before you begin: verify the environment
+
+. In the *Terminal* tab, confirm the fixtures:
++
+[source,sh,role=execute]
+----
+oc get pods -n service-mesh
+oc get pods -n inventory
+oc get pods -n catalog-service
+oc get pods -n user-imports
+----
++
+The pod names and ages will differ. The statuses should match this sample:
++
+----
+[lab-user@bastion ~]$ oc get pods -n service-mesh
+NAME                      READY   STATUS    RESTARTS   AGE
+backend-69f6d9b4d-bdskv   1/1     Running   2          19h
+frontend-fd568db8-m4k2f   1/1     Running   2          19h
+
+[lab-user@bastion ~]$ oc get pods -n inventory
+NAME                            READY   STATUS             RESTARTS   AGE
+inventory-app-8d6dcfc9f-2bnd7   0/1     ImagePullBackOff   0          19h
+inventory-app-8d6dcfc9f-9bn6q   0/1     ImagePullBackOff   0          19h
+inventory-app-8d6dcfc9f-gc57l   0/1     ImagePullBackOff   0          19h
+
+[lab-user@bastion ~]$ oc get pods -n catalog-service
+NAME                                     READY   STATUS    RESTARTS   AGE
+catalog-index-service-6bcd6597b4-sjrxm   0/1     Running   2          19h
+
+[lab-user@bastion ~]$ oc get pods -n user-imports
+NAME                                  READY   STATUS    RESTARTS   AGE
+user-profile-import-8dc9b8477-fg8tq   0/1     Pending   0          19h
+----
++
+`frontend` and `backend` in `service-mesh` are Running and Ready. All three `inventory-app` pods are `ImagePullBackOff`. `catalog-index-service` is Running with READY `0/1`. `user-profile-import` is Pending.
+
+. From the OpenShift console, open *Observe > Alerting*. Select *All Projects* and clear the *Platform* filter.
++
+After a minute you should see `PodDisruptionBudgetLimit` (critical), `CatalogServicePodNotReady` (warning), and `UserImportPodNotScheduled` (warning).
 
 [[agentic-troubleshooting]]
 == Agentic Troubleshooting
@@ -37,25 +77,11 @@ The fixtures leave a trail you can follow:
 
 The exercises use `service-mesh`, `inventory`, `catalog-service`, and `user-imports`. The `payments` project is the insecure-demo processors from setup.
 
-=== Before you begin
-
-. In the *Terminal* tab, confirm the fixtures:
-+
-[source,sh,role=execute]
-----
-oc get pods -n service-mesh
-oc get pods -n inventory
-oc get pods -n catalog-service
-oc get pods -n user-imports
-----
-+
-`frontend` and `backend` in `service-mesh` are Running and Ready. `inventory-app` is `ImagePullBackOff` or `ErrImagePull`. `catalog-index-service` is Running with READY `0/1`. `user-profile-import` is Pending.
-
-. Open *Observe > Alerting*. Select *All Projects* and clear the *Platform* filter.
-+
-After a minute you should see `PodDisruptionBudgetLimit` (critical), `CatalogServicePodNotReady` (warning), and `UserImportPodNotScheduled` (warning). The platform copy of `PodDisruptionBudgetLimit` waits 15 minutes. The rule in the `inventory` project fires after about a minute. Continue once that one is listed.
+*The environment is setup with a few small applications to help you test the AI capabilities.*
 
 === Exercise 1: Investigate the timeout
+
+Let's start by taking a look at some of these failing pods and challenging workloads. Lightspeed will help you investigate the issues and provide you with a plan to fix them.
 
 . Open *OpenShift Lightspeed* from the button at the bottom right of the console.
 . Select *troubleshooting* mode.
@@ -328,3 +354,12 @@ Guest package results for `rhel10-lab-vm` stay on the virtual machine page you o
 image::https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExcWtnYWVvd3NmdHB6NXhkZjE1N3BzdGpyZG5vajIzeTY2NDE5a2J6NiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3og0ICZh82LEsNjHoc/giphy.gif[Celebration, width=400, link=self, window=blank]
 
 Proceed to xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty].
+
+
+`setup.sh` has already placed a few small applications on `local-cluster` for this module. Work through the three sections in order. Each section has four exercises, and each exercise uses OpenShift Lightspeed or a command you can check yourself.
+
+* <<agentic-troubleshooting,Agentic Troubleshooting>> — Ask Lightspeed to investigate a timeout, a bad image, and a pod that never becomes ready, then read the agentic run for the critical alert
+* <<mcp-server,MCP Server>> — Ask Lightspeed to list pods, read logs, and query CPU, then stop it from deleting a namespace
+* <<rhacs-mcp,RHACS MCP server>> — Ask Lightspeed to list secured clusters and the nodes or deployments for a CVE, then confirm that cluster in the RHACS console
+
+OpenShift Lightspeed in this cluster uses two MCP servers. The OpenShift MCP server is the one the Lightspeed operator installs in `openshift-lightspeed`. Its toolsets are core, config, helm, observability/metrics, observability/traces, kubevirt, and netobserv. The RHACS MCP server is `stackrox-mcp` in `rhacs-mcp`. Its tools list secured clusters and the nodes and deployments tied to orchestrator CVEs.
