@@ -23,10 +23,10 @@ Red Hat Advanced Cluster Management for Kubernetes (RHACM) lets you see those wo
 +
 [source,role="execute"]
 ----
-Create a virtual machine named "rhel9-lab-vm" from the Red Hat Enterprise Linux 9 VM template called "rhel9-server-small" on local-cluster. Use the available boot source, start the virtual machine after creation.
+Use the vm_create tool. Do not use vm_create_from_template and do not look for a VirtualMachineTemplate. Create a VirtualMachine named rhel9-lab-vm in the default namespace. Set workload to rhel9, size to small, storage to 30Gi, and autostart to true. The boot source is the Ready DataSource named rhel9 in openshift-virtualization-os-images.
 ----
 +
-. Read the reply before you approve anything. Accept the change only when the manifest is a `VirtualMachine` named `rhel9-lab-vm` and the boot source is the Red Hat Enterprise Linux 9 template.
+. Read the reply before you approve anything. Accept the call only when the tool is `vm_create`, the name is `rhel9-lab-vm`, the namespace is `default`, and the workload is `rhel9`. Approve that call once. Deny a later call that changes the name or the workload.
 . If Lightspeed shows an *Apply* or *Create* action, approve it. Wait until the virtual machine status is *Running*. This can take a few minutes.
 
 [discrete]
@@ -189,7 +189,7 @@ Compliance? Check.
 
 Vulnerabilities? Let's do it.
 
-The first boot of `rhel10-lab-vm` registers the guest and starts the RHACS 5.0 guest agent. RHACS indexes the packages that agent reports. Read the results in the RHACS console, or ask OpenShift Lightspeed for the same findings.
+The first boot of `rhel10-lab-vm` registers the guest with Red Hat, starts the RHACS 5.0 guest agent, and runs `dnf update`. RHACS lists DNF packages from Red Hat repositories on this page. The scan refreshes about every 4 hours, so the list can stay empty during the lab.
 
 [discrete]
 === Review vulnerabilities in RHACS
@@ -197,50 +197,17 @@ The first boot of `rhel10-lab-vm` registers the guest and starts the RHACS 5.0 g
 .Procedure
 . In the *Advanced Cluster Security* tab, go to *Vulnerability Management* -> *Results*.
 . Select *Virtual Machines*.
-. Click the *Virtual Machines* toggle. The page opens on the CVE list, and this toggle switches it to the virtual machine list.
-. Open `rhel10-lab-vm`. Stay on the *Vulnerabilities* tab.
+. The page opens on *CVEs*. Click *Virtual Machines*, next to *CVEs*, to switch to the virtual machine list.
+. If `rhel10-lab-vm` is listed, open it and stay on the *Vulnerabilities* tab. Note the severity, the affected package, and the fix version when one is listed.
 +
-If `rhel10-lab-vm` shows `0` scanned components, first boot is still registering the guest and starting the guest agent. Wait a few minutes and refresh this page. Leave the virtual machine running. A completed scan shows scanned components and a scan time.
-+
-`rhel9-lab-vm` is listed too, with `0` scanned components and no CVEs. It has no RHACS 5.0 guest agent and is not registered with Red Hat.
-+
-. Expand one finding. Note the severity, the affected package, and the fix version when one is listed.
-
-[discrete]
-=== Ask OpenShift Lightspeed to query RHACS
-
-You can always ask AI to do this for you. It's always a good idea to verify with RHACS though.
-
-.Procedure
-. Return to the OpenShift console and open *OpenShift Lightspeed*.
-. Paste this prompt:
-+
-[source,role="execute"]
-----
-Query Red Hat Advanced Cluster Security for vulnerabilities in the virtual machine rhel10-lab-vm. Summarize the highest severity findings, the affected packages, and whether the guest has been scanned. If the guest has not been indexed yet, say so. Do not delete or power off the virtual machine.
-----
-+
-. Compare the reply with the virtual machine you opened in RHACS.
-
-[NOTE]
-====
-If Lightspeed cannot reach RHACS, keep the console results from the previous procedure. Either path is the vulnerability review for this workload.
-====
+If the list is empty, the guest is still registering or the scan has not refreshed. The page says system packages are scanned only after registration and a DNF transaction, and that results refresh every 4 hours. Leave `rhel10-lab-vm` running. `rhel9-lab-vm` is not registered with Red Hat, so it does not produce these package findings.
 
 [discrete]
 === Verify
 
-* You opened `rhel10-lab-vm` from *Vulnerability Management* -> *Results* -> *Virtual Machines*, on the *Vulnerabilities* tab
-* You can name one finding: the severity, the affected package, and any fix version
+* You opened *Vulnerability Management* -> *Results* -> *Virtual Machines*
+* You opened the *Virtual Machines* view next to *CVEs*
 * `rhel10-lab-vm` is still Running
-
-[[virtual-migration-toolkit]]
-
-== Virtual migration toolkit
-
-The Migration Toolkit for Virtualization is not installed here. In *Fleet virtualization*, the *Migration statuses* card says *Migration Toolkit not installed*, so there is no migration wizard and no VMware or remote OpenShift source to migrate from.
-
-The Red Hat Enterprise Linux virtual machine you already created is the workload on this cluster. Leave `rhel9-lab-vm` running.
 
 [[virtualization-takeaways]]
 == Virtualization takeaways
@@ -248,7 +215,7 @@ The Red Hat Enterprise Linux virtual machine you already created is the workload
 * *Create the virtual machine* -- Ask OpenShift Lightspeed for `rhel9-lab-vm`. If that does not leave a running machine, create the same machine from the `rhel9-server-small` template in *Fleet virtualization*.
 * *Apply the RHEL 10 virtual machine* -- Apply `setup/rhel10-lab-vm.yaml` so `rhel10-lab-vm` runs in the `rhel-webserver` project. First boot registers the guest, starts the RHACS 5.0 guest agent, and updates packages.
 * *Check the host* -- The Compliance Operator collects the OpenShift Virtualization scan, and RHACS shows whether the cluster that runs the virtual machines meets `ocp4-cis-vm-extension`.
-* *Check the guest* -- In RHACS, open *Vulnerability Management* -> *Results* -> *Virtual Machines*. `rhel10-lab-vm` has scanned packages and CVEs. OpenShift Lightspeed can ask RHACS for those same findings.
+* *Check the guest* -- In RHACS, open *Vulnerability Management* -> *Results* -> *Virtual Machines*, then the *Virtual Machines* view next to *CVEs*. Package findings for `rhel10-lab-vm` appear after the guest registers and the scan refreshes.
 
 [.text-center]
 image::https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjExaHNuaGJoenozbDg5dnZ6eXNwbmluazg2MDM3c2doMHRybnV0YnJ6bSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/VhWVAa7rUtT3xKX6Cd/giphy.gif[Celebration, width=400, link=self, window=blank]

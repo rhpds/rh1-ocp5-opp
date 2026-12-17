@@ -20,7 +20,7 @@ The modules follow that path. Through hands-on activities, you will:
 * Investigate application issues with agentic troubleshooting, then call the OpenShift MCP server and the RHACS MCP server through Lightspeed
 * Attest the node and the patient-portal frontend, enforce TLS on its route and rotate the service certificate, then enforce a runtime behavior policy and a cluster policy and verify each one
 * Use RHACS to watch runtime behavior and enforce a guardrail that limits the attack surface
-* Optionally pin a Lightwell rebuild and sign a patient-portal image built from a Universal Base Image
+* Optionally rebuild the patient-portal frontend from a Universal Base Image and sign it
 
 [[prerequisites]]
 == Prerequisites
@@ -38,7 +38,7 @@ This lab is organized into three modules, plus an optional extra:
 * xref:module-01-virtualization.adoc[Module 1: Virtualization] - Create a virtual machine with OpenShift Lightspeed, apply `rhel10-lab-vm`, then check compliance and vulnerabilities in RHACS
 * xref:module-02-ai-adoption.adoc[Module 2: AI Adoption] - Agentic troubleshooting, the OpenShift MCP server, and the RHACS MCP server
 * xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty] - Node and workload attestation, TLS on the route, a verified behavior policy, then cluster policy for the application that is already running
-* xref:module-04-extra.adoc[Extra Work - Trusted Software Supply Chain] - Lightwell and the trusted software supply chain, about 30 minutes
+* xref:module-04-extra.adoc[Extra Work - Trusted Software Supply Chain] - Rebuild and sign the patient-portal frontend, about 30 minutes
 * xref:conclusion.adoc[Conclusion] - Summary, key takeaways, and next steps
 
 [[getting-started]]
@@ -102,26 +102,6 @@ Administrator login credentials:
 | *RHACS Console Username:* | {acs_portal_username}
 | *RHACS Console Password:* | {acs_portal_password}
 |===
-
-=== Red Hat Quay
-
-Quay is the image registry for this lab. Use it from the *Terminal* tab with `podman` and the Quay API.
-
-[cols="1,1"]
-|===
-| *Username:* | {quay_admin_username}
-| *Password:* | {quay_admin_password}
-|===
-
-*In the *Terminal* tab, confirm the API and log `podman` in:*
-
-[source,sh,subs="attributes",role=execute]
-----
-QUAY_HOST=$(oc get route quay-quay -n quay -o jsonpath='{.spec.host}')
-echo "$QUAY_HOST"
-curl -sk -u quayadmin:rKjvlqaM5oEa "https://${QUAY_HOST}/api/v1/user/"
-podman login "https://${QUAY_HOST}" -u quayadmin -p rKjvlqaM5oEa --tls-verify=false
-----
 
 === Bastion SSH
 

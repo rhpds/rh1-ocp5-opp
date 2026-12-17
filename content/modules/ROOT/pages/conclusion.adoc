@@ -13,7 +13,7 @@ Throughout this lab, you:
 
 * Created a RHEL virtual machine with OpenShift Lightspeed, or from a template when Lightspeed did not
 * Checked OpenShift Virtualization compliance for the cluster that hosts the virtual machine, using the Compliance Operator and RHACS
-* Reviewed virtual machine vulnerabilities in RHACS, or by asking OpenShift Lightspeed to query RHACS
+* Reviewed virtual machine vulnerabilities in RHACS
 
 === AI Adoption
 
@@ -32,7 +32,6 @@ Throughout this lab, you:
 
 === Extra
 
-* Pinned a Lightwell rebuild for a known library finding, or confirmed that demo is not on this cluster
 * Rebuilt the patient-portal frontend from a Universal Base Image and signed it with Trusted Artifact Signer
 
 [[key-takeaways]]

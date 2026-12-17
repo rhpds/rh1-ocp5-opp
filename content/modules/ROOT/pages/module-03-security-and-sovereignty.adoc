@@ -6,7 +6,7 @@ The patient-portal application is already running on `local-cluster` and `aws-us
 
 Red Hat Zero Trust Workload Identity Manager (ZTWIM) attests each node, then attests the frontend that runs on that node. You put TLS on the frontend route and rotate the service certificate. A workload security policy checks that this is the same frontend and that its runtime behavior matches the rule you set. Red Hat Advanced Cluster Management (RHACM) is the fleet view, and it comes last. Every policy has a check that shows it was applied.
 
-Lightwell and the trusted software supply chain are in xref:module-04-extra.adoc[the extra module].
+The trusted software supply chain is in xref:module-04-extra.adoc[the extra module].
 
 [[application-already-placed]]
 == The application is already placed
@@ -725,4 +725,4 @@ You started at the node and climbed to the fleet.
 [.text-center]
 image::https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3ODhkZThkZXVxb2twdHloazAzc2VhNWJpeWowenRpeTJoczY3MTAyZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/RIjVnmAtOD4l4c2Ert/giphy.gif[Celebration, width=400, link=self, window=blank]
 
-Proceed to xref:module-04-extra.adoc[Module 4: Lightwell and the trusted software supply chain]. Start with xref:module-04-extra.adoc#lightwell[Lightwell]. That module is optional. The lab conclusion is xref:conclusion.adoc[here] if you skip it.
+Proceed to xref:module-04-extra.adoc[the extra module: trusted software supply chain]. That module is optional. The lab conclusion is xref:conclusion.adoc[here] if you skip it.

@@ -1,92 +1,7 @@
 [[extra]]
-= Lightwell and the trusted software supply chain
+= Trusted software supply chain
 
-This module is optional. Budget about 30 minutes. The first half is link:https://www.redhat.com/en/lightwell[Lightwell^]: a rebuild that keeps the same upstream version and adds a `.rhlw` suffix. The second half is the trusted software supply chain for patient-portal: a Red Hat Universal Base Image in Quay, a rebuild, and a cosign signature from Red Hat Trusted Artifact Signer.
-
-The full Lightwell workshop is ten steps and about two hours. It lives in the OpenShift Security Roadshow as link:https://rhpds.github.io/ocp5-rhacs-showroom/modules/lwjava-INDEX.html[Lightwell Java workshop^]. This module keeps the finding, the pin, and the signature.
-
-[[lightwell]]
-== Lightwell
-
-Lightwell publishes a rebuilt jar on the same version line as the vulnerable release. Woodstox `6.0.3` becomes `6.0.3.rhlw-00001`. That rebuild is the fix for `CVE-2022-40152`. You do not move the application to a newer Spring Boot release.
-
-The roadshow starts from an application named Help, I'm Vulnerable! that Argo CD has already synced as `lightwell-java`. This lab may not include that application. Confirm it. If it is absent, the pin below is still the Lightwell change, and the image you harden next is patient-portal.
-
-.Procedure
-. Look for the Lightwell release:
-+
-[source,role="execute"]
-----
-oc -n openshift-gitops get application lightwell-java \
-  -o jsonpath='sync={.status.sync.status}{"\n"}health={.status.health.status}{"\n"}' || true
-oc -n help-im-vulnerable get deploy,route,configmap || true
-----
-+
-. If the route exists, read the Woodstox finding:
-+
-[source,role="execute"]
-----
-HOST="$(oc -n help-im-vulnerable get route help-im-vulnerable -o jsonpath='{.spec.host}' 2>/dev/null || true)"
-if [ -n "$HOST" ]; then curl -sk "https://${HOST}/api/status" | jq '.[] | select(.library=="Woodstox")'; else echo "help-im-vulnerable is not on this cluster"; fi
-----
-+
-A running release reports `version` `6.0.3`, `cves` `CVE-2022-40152`, and `lightwellFix` `6.0.3.rhlw-00001`.
-. These are the pins. Each one stays on the upstream version and adds the Lightwell suffix:
-
-[cols="2,2,2",options="header"]
-|===
-|Coordinate |Vulnerable release |Lightwell pin
-
-|`org.springframework:spring-core`
-|`5.3.18`
-|`5.3.18.rhlw-00010`
-
-|`com.fasterxml.woodstox:woodstox-core`
-|`6.0.3`
-|`6.0.3.rhlw-00001`
-
-|`org.json:json`
-|`20220320`
-|`20220320.0.0.rhlw-00003`
-
-|`com.jayway.jsonpath:json-path`
-|`2.8.0`
-|`2.8.0.rhlw-00001`
-|===
-
-. If the source is already on the bastion, apply those pins. If the directory is missing, skip this step and continue with the patient-portal image.
-+
-[source,role="execute"]
-----
-if [ -f "${HOME}/help-im-vulnerable/pom.xml" ]; then
-  cd "${HOME}/help-im-vulnerable"
-  python3 - <<'PY'
-from pathlib import Path
-path = Path("pom.xml")
-text = path.read_text()
-replacements = {
-    ">5.3.18<": ">5.3.18.rhlw-00010<",
-    ">6.0.3<": ">6.0.3.rhlw-00001<",
-    ">20220320<": ">20220320.0.0.rhlw-00003<",
-    ">2.8.0<": ">2.8.0.rhlw-00001<",
-}
-for old, new in replacements.items():
-    if old not in text:
-        raise SystemExit(f"missing {old}")
-    text = text.replace(old, new)
-path.write_text(text)
-print("pins updated")
-PY
-  grep -n -E 'rhlw-00010|rhlw-00001|rhlw-00003' pom.xml
-else
-  echo "Lightwell source is not on this bastion. Continue with the patient-portal image."
-fi
-----
-
-=== Verify
-
-* You can name `CVE-2022-40152` and the Lightwell pin `6.0.3.rhlw-00001`
-* Either `pom.xml` contains those pins, or you recorded that `help-im-vulnerable` is not on this cluster
+This module is optional. Budget about 30 minutes. Patient-portal is already running. Pull a Red Hat Universal Base Image into your Quay registry, rebuild the frontend from that image, and sign the result with cosign and Red Hat Trusted Artifact Signer.
 
 [[trusted-supply-chain]]
 == Trusted software supply chain
@@ -167,7 +82,7 @@ cosign tree $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
 
 [NOTE]
 ====
-If `~/demo-applications` or cosign is missing, run `bash setup.sh` again from your clone of this lab repository. That script clones the demo applications and installs cosign. A Lightwell rebuild and this signature are different statements. The `.rhlw` jar is the patched library. The cosign signature is your attestation of the image you pushed.
+If `~/demo-applications` or cosign is missing, run `bash setup.sh` again from your clone of this lab repository. That script clones the demo applications and installs cosign. The cosign signature is your attestation of the image you pushed.
 ====
 
 Proceed to xref:conclusion.adoc[the conclusion].

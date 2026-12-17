@@ -7,7 +7,7 @@
 * <<mcp-server,MCP Server>> — Ask Lightspeed to list pods, read logs, and query CPU, then stop it from deleting a namespace
 * <<rhacs-mcp,RHACS MCP server>> — Ask Lightspeed to list secured clusters and the nodes or deployments for a CVE, then confirm that cluster in the RHACS console
 
-OpenShift Lightspeed in this cluster uses two MCP servers. The OpenShift MCP server is the one the Lightspeed operator installs in `openshift-lightspeed`. Its toolsets are core, config, helm, metrics, traces, kubevirt, and netobserv. The RHACS MCP server is `stackrox-mcp` in `rhacs-mcp`. Its tools list secured clusters and the nodes and deployments tied to orchestrator CVEs.
+OpenShift Lightspeed in this cluster uses two MCP servers. The OpenShift MCP server is the one the Lightspeed operator installs in `openshift-lightspeed`. Its toolsets are core, config, helm, observability/metrics, observability/traces, kubevirt, and netobserv. The RHACS MCP server is `stackrox-mcp` in `rhacs-mcp`. Its tools list secured clusters and the nodes and deployments tied to orchestrator CVEs.
 
 [[agentic-troubleshooting]]
 == Agentic Troubleshooting
@@ -294,7 +294,7 @@ The reply names the hub. In this lab that cluster is `production` (`local-cluste
 +
 [source,role=execute]
 ----
-Use the ACS MCP server to list the deployments affected by CVE-2021-44228. For each one, give the deployment name, the namespace, and the cluster. Do not change any resources.
+Use the get_deployments_for_cve tool on the ACS MCP server. Pass cveName CVE-2021-44228. For each deployment, give the deployment name, the namespace, and the cluster. Do not change any resources.
 ----
 
 [discrete]
