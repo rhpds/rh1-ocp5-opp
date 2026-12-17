@@ -241,21 +241,30 @@ image::01-rhacs-virtual-machine-vulnerabilities.png[Virtual Machines view with r
 .A fixable critical finding on rhel10-lab-vm
 image::01-rhacs-rhel10-cve-detail.png[Expanded critical CVE-2026-99362 on rhel10-lab-vm, affecting kernel and fixed in 6.12.0-264.22.1.el10_3,link=self,window=blank,width=100%]
 
-
-
+[[migration-toolkit]]
 [discrete]
-=== Verify
+=== Migration made easy with Fleet virtualization
 
-* You opened *Vulnerability Management* -> *Results* -> *Virtual Machines*
-* You opened the *Virtual Machines* view next to *CVEs*
+The Migration Toolkit for Virtualization is here to help you migrate your virtual machines to OpenShift Virtualization. 
+
+The toolkit moves virtual machines from another platform onto OpenShift Virtualization, so those guests run on the same cluster as your containers. You connect a source, map its networks and storage onto this cluster, and then run a migration plan for the virtual machines you choose.
+
+.Procedure
+. In the OpenShift console, stay in the *Core platform* perspective.
+. In the left navigation, open *Migration for Virtualization* and select *Overview*.
++
+.Migration for Virtualization overview
+image::01-mtv-overview.png[Migration for Virtualization overview, with source platforms and an empty migration history,link=self,window=blank,width=100%]
+. Read the sources on the welcome card: Amazon EC2, OpenShift Virtualization, OpenStack, an Open Virtual Appliance, Microsoft Hyper-V, Nutanix AHV, Red Hat Virtualization, and VMware vSphere.
+. Open *Providers*, *Migration plans*, *Network maps*, and *Storage maps*. Each list is empty. This lab has no external source connected, and the overview shows `0` migrated virtual machines. However, You could provide the toolkit access to your environments if you wish to review the migration process.
 
 [[virtualization-takeaways]]
 == Virtualization takeaways
 
-* *Create the virtual machine* -- Ask OpenShift Lightspeed for `rhel9-lab-vm`. If that does not leave a running machine, create the same machine from the `rhel9-server-small` template in *Fleet virtualization*.
-* *Apply the RHEL 10 virtual machine* -- Apply `setup/rhel10-lab-vm.yaml` so `rhel10-lab-vm` runs in the `rhel-webserver` project. First boot registers the guest, starts the RHACS 5.0 guest agent, and updates packages.
-* *Check the host* -- The Compliance Operator collects the OpenShift Virtualization scan, and RHACS shows whether the cluster that runs the virtual machines meets `ocp4-cis-vm-extension`.
-* *Check the guest* -- In RHACS, open *Vulnerability Management* -> *Results* -> *Virtual Machines*, then the *Virtual Machines* view next to *CVEs*. Package findings for `rhel10-lab-vm` appear after the guest registers and the scan refreshes.
+* Running virtual machines on OpenShift is a great way to modernize your workload.
+* Containers and VMs managed by a single platform  enables a single management plane for both.
+* You can use RHACS and the existing security and compliance tools to facilitate the migration onto OpenShift virtualization.
+* There are tools like the Migration Toolkit for Virtualization that can help you migrate your virtual machines to OpenShift virtualization.
 
 [.text-center]
 image::https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjExaHNuaGJoenozbDg5dnZ6eXNwbmluazg2MDM3c2doMHRybnV0YnJ6bSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/VhWVAa7rUtT3xKX6Cd/giphy.gif[Celebration, width=400, link=self, window=blank]

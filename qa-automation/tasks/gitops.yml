@@ -1,5 +1,5 @@
 ---
-# opp-config syncs gitops/ (Trusted Artifact Signer, ZTWIM, the RHEL 10 template).
+# opp-config syncs gitops/ (Trusted Artifact Signer, ZTWIM, Migration Toolkit for Virtualization, the RHEL 10 template).
 
 - name: "GitOps | Get opp-config Application"
   kubernetes.core.k8s_info:

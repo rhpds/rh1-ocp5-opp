@@ -1,0 +1,27 @@
+# Migration Toolkit for Virtualization. OpenShift Virtualization is already
+# installed, which this operator requires. The console plugin is turned on
+# by the ForkliftController in mtv-forklift.yaml.
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: migration
+  namespace: openshift-mtv
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  targetNamespaces:
+  - openshift-mtv
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: mtv-operator
+  namespace: openshift-mtv
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  channel: release-v5.0
+  installPlanApproval: Automatic
+  name: mtv-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace

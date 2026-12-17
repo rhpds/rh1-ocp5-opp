@@ -8,6 +8,8 @@ resources:
 - rhtas-securesign.yaml
 - ztwim-subscription.yaml
 - ztwim-spire.yaml
+- mtv-subscription.yaml
+- mtv-forklift.yaml
 - rhel-webserver.yaml
 - rhel10-server-template.yaml
 - rhacs-mcp.yaml
