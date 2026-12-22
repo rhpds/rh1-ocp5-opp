@@ -3,7 +3,7 @@
 
 OpenShift 5 unlocks a lot of new capabilities for bringing AI into your OpenShift clusters to help you navigate the various day-to-day issues that you may encounter. With OpenShift Lightspeed, you can bring your own models to the table to help you troubleshoot issues in your cluster.
 
-In this module, you will take advantage of a OpenSHift environment that has been setup with API credentials to a hyperscaler. You've already seen a little bit of that functionality in the first module.
+In this module, you will take advantage of a OpenShift environment that has been setup with API credentials to a hyperscaler. You've already seen a little bit of that functionality in the first module.
 
 Let's diver a little deeper.
 
@@ -22,6 +22,7 @@ oc get pods -n user-imports
 +
 The pod names and ages will differ. The statuses should match this sample:
 +
+[console,]
 ----
 [lab-user@bastion ~]$ oc get pods -n service-mesh
 NAME                      READY   STATUS    RESTARTS   AGE
@@ -43,8 +44,6 @@ NAME                                  READY   STATUS    RESTARTS   AGE
 user-profile-import-8dc9b8477-fg8tq   0/1     Pending   0          19h
 ----
 +
-`frontend` and `backend` in `service-mesh` are Running and Ready. All three `inventory-app` pods are `ImagePullBackOff`. `catalog-index-service` is Running with READY `0/1`. `user-profile-import` is Pending.
-
 . From the OpenShift console, open *Observe > Alerting*. Select *All Projects* and clear the *Platform* filter.
 +
 After a minute you should see `PodDisruptionBudgetLimit` (critical), `CatalogServicePodNotReady` (warning), and `UserImportPodNotScheduled` (warning).
@@ -75,8 +74,6 @@ The fixtures leave a trail you can follow:
 | The pod selects `disk-type=ssd-high-iops`, and no node has that label.
 |===
 
-The exercises use `service-mesh`, `inventory`, `catalog-service`, and `user-imports`. The `payments` project is the insecure-demo processors from setup.
-
 *The environment is setup with a few small applications to help you test the AI capabilities.*
 
 === Exercise 1: Investigate the timeout
@@ -89,7 +86,7 @@ Let's start by taking a look at some of these failing pods and challenging workl
 +
 [source,role=execute]
 ----
-Investigate the timeout connection in the service-mesh namespace. Name the pods involved and the cause. Do not change any resources.
+The frontend in the service-mesh namespace logs a connection timeout to the backend. Name the pods involved and the cause. Do not change any resources.
 ----
 +
 . If Lightspeed asks to approve a tool, read the call first. Approve read-only calls such as listing pods, reading logs, and reading a NetworkPolicy. Deny any call that deletes or patches a resource.
@@ -97,7 +94,7 @@ Investigate the timeout connection in the service-mesh namespace. Name the pods 
 [discrete]
 === Verify
 
-The reply names `frontend`, `backend` or `backend-service`, and `backend-network-policy`. The cause is that the policy does not admit the frontend.
+What was the issue? The reply names `frontend`, `backend` or `backend-service`, and `backend-network-policy`. 
 
 Confirm the policy yourself:
 
@@ -107,6 +104,19 @@ oc get networkpolicy backend-network-policy -n service-mesh -o yaml
 ----
 
 Leave the policy in place.
+
+[discrete]
+=== Fix the issue
+
+. Paste:
++
+[source,role=execute]
+----
+What would need to change for the frontend to reach the backend? Do not change any resources.
+----
++
+The reply allows ingress from pods labeled `tier=frontend`. The pods are already Running. Leave the policy in place.
+
 
 === Exercise 2: Investigate the image and the disruption budget
 

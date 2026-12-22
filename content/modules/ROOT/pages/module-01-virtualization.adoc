@@ -30,7 +30,7 @@ image::01-lightspeed-open.png[Fleet virtualization VirtualMachines page with the
 +
 [source,role="execute"]
 ----
-Use the vm_create tool. Do not use vm_create_from_template and do not look for a VirtualMachineTemplate. Create a VirtualMachine named rhel9-lab-vm in the default namespace. Set workload to rhel9, size to small, storage to 30Gi, and autostart to true. The boot source is the Ready DataSource named rhel9 in openshift-virtualization-os-images.
+Use the vm_create tool. Do not use vm_create_from_template and do not look for a VirtualMachineTemplate. Create a VirtualMachine named rhel9-lab-vm in the default namespace. Set workload to rhel9, size to small, storage to 30Gi, and set autostart to true. The boot source is the Ready DataSource named rhel9 in openshift-virtualization-os-images.
 ----
 +
 . Read the reply before you approve anything. Accept the call only when the tool is `vm_create`, the name is `rhel9-lab-vm`, the namespace is `default`, and the workload is `rhel9`. Approve that call once. Deny a later call that changes the name or the workload.
@@ -187,9 +187,7 @@ OpenShift Virtualization compliance scan for the cluster that hosts the virtual 
 .Scan schedule parameters for virt-host-compliance
 image::01-rhacs-scan-schedule-parameters.png[Create scan schedule step Set parameters, with name virt-host-compliance, Daily frequency, and time 00:00 UTC,link=self,window=blank,width=100%]
 . Click *Next*.
-. Select the hub cluster. In this lab it is listed as *production* (`local-cluster`).
-. Click *Next*.
-. Select both clusters, aws-us & production (aka local-cluster)
+. Select the local-cluster and the aws-us cluster. In the RHACS UI, the local-cluster is listed as *production*.
 . Click *Next*.
 . Add these profiles:
 +
@@ -208,7 +206,7 @@ image::01-rhacs-scan-schedule-review.png[Review step for virt-host-compliance, w
 === Verify Compliance
 
 * A compliance result exists for `ocp4-cis-vm-extension` on the hub cluster that runs the virtual machines
-* You can point to at least one passing or failing check in that profile
+* *Can you find the one failing check in that profile?*
 
 [[virt-workload-vulnerabilities]]
 

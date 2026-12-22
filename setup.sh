@@ -351,7 +351,26 @@ deploy_module2_fixtures() {
   fi
   if ! oc_ctx "$ctx" get deploy frontend -n service-mesh >/dev/null 2>&1; then
     fail "service-mesh frontend was not created on ${ctx}"
+    return 0
   fi
+  # Pods created during a node reboot keep NetworkNotReady and FailedMount
+  # for about an hour. Lightspeed reports those warnings instead of the fixture.
+  log "Restarting service-mesh after the nodes are Ready"
+  if ! oc_ctx "$ctx" wait --for=condition=Ready nodes --all --timeout=180s; then
+    warn "Nodes were not all Ready. service-mesh events may still mention startup."
+  fi
+  if ! oc_ctx "$ctx" rollout restart deployment/frontend deployment/backend -n service-mesh; then
+    fail "Failed to restart service-mesh deployments on ${ctx}"
+    return 0
+  fi
+  if ! oc_ctx "$ctx" rollout status deployment/frontend deployment/backend -n service-mesh --timeout=180s; then
+    fail "service-mesh deployments did not become ready on ${ctx}"
+  fi
+  local ns
+  for ns in service-mesh inventory catalog-service user-imports mcp-demo-logs mcp-demo-production; do
+    oc_ctx "$ctx" delete events -n "$ns" --field-selector reason=NetworkNotReady --ignore-not-found >/dev/null 2>&1 || true
+    oc_ctx "$ctx" delete events -n "$ns" --field-selector reason=FailedMount --ignore-not-found >/dev/null 2>&1 || true
+  done
 }
 
 place_patient_portal() {

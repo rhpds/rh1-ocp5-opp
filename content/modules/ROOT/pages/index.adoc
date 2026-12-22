@@ -26,9 +26,9 @@ Before beginning this lab, you should have:
 
 This lab is organized into three core modules, plus an optional extra module with additional content, should you have the time:
 
-* xref:module-01-virtualization.adoc[Module 1: Virtualization] - Create a virtual machine with OpenShift Lightspeed, apply `rhel10-lab-vm`, then check compliance and vulnerabilities in RHACS
+* xref:module-01-virtualization.adoc[Module 1: Virtualization] - Create a virtual machine with OpenShift Lightspeed, the secure your new workload
 * xref:module-02-ai-adoption.adoc[Module 2: AI Adoption] - Agentic troubleshooting, the OpenShift MCP server, and the RHACS MCP server
-* xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty] - Node and workload attestation, TLS on the route, a verified behavior policy, then cluster policy for the application that is already running
+* xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty] - Node and workload attestation, TLS on the route, a verified behavior policy
 * xref:module-04-extra.adoc[Extra Work - Trusted Software Supply Chain] - Rebuild your applications quickly to combat AI-based attacks
 * xref:conclusion.adoc[Conclusion] - Summary, key takeaways, and next steps
 
@@ -51,7 +51,7 @@ The platform consoles and operators are already installed. This command checks t
 *Procedure*
 
 [start=1]
-. Run the following commands in the *Terminal* tab.
+. Run the following commands in the *Terminal* tab. Should take a minute or two to complete.
 +
 [source,sh,role=execute]
 ----
