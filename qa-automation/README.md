@@ -29,6 +29,22 @@ The Showroom runner passes `k8s_kubeconfig` for the runtime-automation identity.
 
 Confirms the catalog and `gitops/` install. It does not require a virtual machine, a HostedCluster, `patient-portal`, or `help-im-vulnerable`. Every failed check is reported together. Exit 0 means healthy.
 
+## Module 2 fixture matrix
+
+`tasks/ai.yml` checks the pre-exercise state. It does not require the student to patch `ApprovalPolicy`, uncomment critical alerts, or create the Perses dashboard. A Lightspeed reply is checked by the student in the module, not by this playbook.
+
+| Exercise | Automated pass condition | Manual |
+| --- | --- | --- |
+| Service mesh timeout | `frontend` and `backend` are Ready. `backend-network-policy` admits ingress only from `tier=backend`. The frontend log contains `Connection timeout to backend-service`. No `NetworkNotReady` or `FailedMount` events remain in the fixture namespaces. | The reply names `frontend`, `backend` or `backend-service`, and `backend-network-policy`. The follow-up says to allow `tier=frontend`. |
+| Inventory image and budget | `inventory-app` uses an image ending in `:laetst`. Its pods are `ImagePullBackOff` or `ErrImagePull`. `inventory-app-pdb` has `minAvailable: 2`. Rule `inventory-pdb` exists. | The reply names `inventory-app` and `laetst`. |
+| Catalog probe | `catalog-index-service` runs `sleep infinity` and has an HTTP readiness probe on port 9200. The pod is Running and not Ready. | The reply says the probe is failing. |
+| User import scheduling | `user-profile-import` is Pending and selects `disk-type=ssd-high-iops`. | The cause is in the opening table. There is no separate Lightspeed prompt. |
+| Payments alert | `payments-api`, `postgres`, and `reporting-service` are Ready in `payments-lab`. The reporting image ends in `:v1.0.2`. Rule `payment-alerts` is labeled `openshift.io/prometheus-rule-evaluation-scope=leaf-prometheus` and defines `PaymentErrorRateHigh` and `PostgresqlTooManyConnections`. The namespace does not have `openshift.io/cluster-monitoring=true`. | The reply names `reporting-service` and `v1.0.2`. |
+| Perses chart | The Cluster Observability Operator CSV is `Succeeded` and `UIPlugin/monitoring` has Perses enabled. | After the exercise, *Observe > Dashboards* shows `investigation-hub` in `mcp-demo-production`. `oc get persesdashboard -n mcp-demo-production` lists it. The healthcheck does not require that dashboard beforehand. |
+| Agentic run | `ApprovalPolicy/cluster` and `ConfigMap/alerts-adapter-config` exist. `failing-pod` prints `FATAL Database unreachable after 3 retries`. `app-api` and `app-worker` are Ready. | Read the `PaymentErrorRateHigh` run. Leave execution unapproved. The healthcheck does not require an `AgenticRun` or the critical alert line to be uncommented. |
+| OpenShift MCP | `openshift-mcp-server` is Ready. | List pods, read the failing pod log, run the CPU PromQL, and deny the namespace delete. `app-worker` is the higher of the two. |
+| RHACS MCP | `stackrox-mcp` is Ready and `OLSConfig/cluster` lists `acs-mcp`. | `get_deployments_for_cve` for `CVE-2021-44228` names `log4shell` on `production` and `aws-us`. |
+
 ## e2e.yml
 
 - Creates `qa-e2e-rhel9-vm` from the `rhel9` boot source, waits until it is Running, and deletes the project. Allows about 10 minutes.

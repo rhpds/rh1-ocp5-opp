@@ -326,6 +326,44 @@ deploy_patient_portal() {
   done
 }
 
+install_perses() {
+  local manifest="${REPO_ROOT}/gitops/coo-subscription.yaml"
+  local ctx="local-cluster"
+  local phase=""
+  local attempt
+  if [[ ! -f "$manifest" ]]; then
+    fail "Cluster Observability Operator manifest is missing at ${manifest}"
+    return 0
+  fi
+  context_exists "$ctx" || return 0
+  if [[ "$CHECK_ONLY" -eq 1 ]]; then
+    phase="$(oc_ctx "$ctx" get csv -n openshift-cluster-observability-operator -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.phase}{"\n"}{end}' 2>/dev/null | awk '/^cluster-observability-operator/ {print $2; exit}')"
+    if [[ "$phase" == "Succeeded" ]]; then
+      log "Cluster Observability Operator is installed on ${ctx}"
+    else
+      fail "Cluster Observability Operator is not ready on ${ctx}"
+    fi
+    return 0
+  fi
+  log "Installing the Cluster Observability Operator on ${ctx}"
+  if ! oc_ctx "$ctx" apply -f "$manifest"; then
+    fail "Failed to apply the Cluster Observability Operator subscription on ${ctx}"
+    return 0
+  fi
+  for attempt in $(seq 1 30); do
+    phase="$(oc_ctx "$ctx" get csv -n openshift-cluster-observability-operator -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.phase}{"\n"}{end}' 2>/dev/null | awk '/^cluster-observability-operator/ {print $2; exit}')"
+    if [[ "$phase" == "Succeeded" ]]; then
+      log "Cluster Observability Operator is ready on ${ctx}"
+      if ! oc_ctx "$ctx" apply -f "${REPO_ROOT}/gitops/coo-uiplugin.yaml"; then
+        fail "Failed to enable the Perses monitoring plugin on ${ctx}"
+      fi
+      return 0
+    fi
+    sleep 10
+  done
+  fail "Cluster Observability Operator did not become ready on ${ctx}"
+}
+
 deploy_module2_fixtures() {
   local manifest="${REPO_ROOT}/setup/module-02/fixtures.yaml"
   local ctx="local-cluster"
@@ -345,6 +383,13 @@ deploy_module2_fixtures() {
     return 0
   fi
   log "Deploying Module 2 fixtures on ${ctx}"
+  if ! oc_ctx "$ctx" get namespace payments-lab >/dev/null 2>&1; then
+    if ! oc_ctx "$ctx" create namespace payments-lab; then
+      fail "Failed to create namespace payments-lab on ${ctx}"
+      return 0
+    fi
+  fi
+  oc_ctx "$ctx" label namespace payments-lab app.kubernetes.io/part-of=module-02 app.kubernetes.io/name=payments-lab --overwrite >/dev/null
   if ! oc_ctx "$ctx" apply -f "$manifest"; then
     fail "Failed to deploy Module 2 fixtures on ${ctx}"
     return 0
@@ -367,7 +412,7 @@ deploy_module2_fixtures() {
     fail "service-mesh deployments did not become ready on ${ctx}"
   fi
   local ns
-  for ns in service-mesh inventory catalog-service user-imports mcp-demo-logs mcp-demo-production; do
+  for ns in service-mesh inventory catalog-service user-imports mcp-demo-logs mcp-demo-production payments-lab; do
     oc_ctx "$ctx" delete events -n "$ns" --field-selector reason=NetworkNotReady --ignore-not-found >/dev/null 2>&1 || true
     oc_ctx "$ctx" delete events -n "$ns" --field-selector reason=FailedMount --ignore-not-found >/dev/null 2>&1 || true
   done
@@ -406,6 +451,7 @@ main() {
   deploy_insecure_apps
   deploy_patient_portal
   place_patient_portal
+  install_perses
   deploy_module2_fixtures
 
   echo

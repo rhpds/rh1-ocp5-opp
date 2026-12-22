@@ -1,0 +1,16 @@
+# Turns on Perses dashboards in Observe. The Cluster Observability
+# Operator must be installed first; setup.sh applies this after the CSV
+# is Succeeded.
+apiVersion: observability.openshift.io/v1alpha1
+kind: UIPlugin
+metadata:
+  name: monitoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  type: Monitoring
+  monitoring:
+    incidents:
+      enabled: true
+    perses:
+      enabled: true

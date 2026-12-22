@@ -1,7 +1,8 @@
 ---
 # Module 2 fixtures deployed by setup.sh on the hub.
-# inventory ImagePullBackOff, catalog not-ready, and user-imports Pending
-# are intentional, so this check only requires the objects to exist.
+# ImagePullBackOff, a not-ready catalog pod, and a Pending user-import pod
+# are the intended pre-exercise state. Student edits (ApprovalPolicy,
+# uncommenting critical alerts, and the Perses dashboard) are not required.
 
 - name: "AI | Get Module 2 workloads"
   kubernetes.core.k8s_info:
@@ -24,6 +25,13 @@
     - { api: monitoring.coreos.com/v1, kind: PrometheusRule, name: inventory-pdb, namespace: inventory }
     - { api: monitoring.coreos.com/v1, kind: PrometheusRule, name: catalog-service-alerts, namespace: catalog-service }
     - { api: monitoring.coreos.com/v1, kind: PrometheusRule, name: user-imports-alerts, namespace: user-imports }
+    - { api: apps/v1, kind: Deployment, name: payments-api, namespace: payments-lab }
+    - { api: apps/v1, kind: Deployment, name: postgres, namespace: payments-lab }
+    - { api: apps/v1, kind: Deployment, name: reporting-service, namespace: payments-lab }
+    - { api: monitoring.coreos.com/v1, kind: PrometheusRule, name: payment-alerts, namespace: payments-lab }
+    - { api: monitoring.coreos.com/v1, kind: ServiceMonitor, name: payments-api, namespace: payments-lab }
+    - { api: monitoring.coreos.com/v1, kind: ServiceMonitor, name: postgres, namespace: payments-lab }
+    - { api: monitoring.coreos.com/v1, kind: ServiceMonitor, name: reporting-service, namespace: payments-lab }
   register: hc_ai_objects
   ignore_errors: true
 
@@ -70,3 +78,429 @@
     hc_ai_acs_mcp is failed or
     hc_ai_acs_mcp.resources | default([]) | length == 0 or
     (hc_ai_acs_mcp.resources[0].status.readyReplicas | default(0) | int) < 1
+
+- name: "AI | Get service-mesh deployments"
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: "{{ item }}"
+    namespace: service-mesh
+  loop:
+    - frontend
+    - backend
+  register: hc_ai_mesh
+  ignore_errors: true
+
+- name: "AI | Record failure if a service-mesh deployment is not ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: Deployment ' + item.item + ' not ready in service-mesh'] }}"
+  loop: "{{ hc_ai_mesh.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('deployment') }}"
+  when: >-
+    item is failed or
+    item.resources | default([]) | length == 0 or
+    (item.resources[0].status.readyReplicas | default(0) | int) < 1
+
+- name: "AI | Read the service-mesh NetworkPolicy"
+  kubernetes.core.k8s_info:
+    api_version: networking.k8s.io/v1
+    kind: NetworkPolicy
+    name: backend-network-policy
+    namespace: service-mesh
+  register: hc_ai_policy
+  ignore_errors: true
+
+- name: "AI | Record failure if backend ingress is not limited to tier=backend"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: backend-network-policy does not limit ingress to tier=backend'] }}"
+  when: >-
+    hc_ai_policy is failed or
+    hc_ai_policy.resources | default([]) | length == 0 or
+    ((hc_ai_policy.resources | default([{}]))[0].spec.ingress | default([]) | map(attribute='from') | flatten | selectattr('podSelector.matchLabels.tier', 'defined') | map(attribute='podSelector.matchLabels.tier') | list) != ['backend']
+
+- name: "AI | Read frontend logs"
+  kubernetes.core.k8s_log:
+    namespace: service-mesh
+    label_selectors:
+      - app=frontend
+    tail_lines: 40
+  register: hc_ai_frontend_log
+  ignore_errors: true
+
+- name: "AI | Record failure if the frontend log does not report the timeout"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: frontend log in service-mesh does not contain Connection timeout to backend-service'] }}"
+  when: "'Connection timeout to backend-service' not in (hc_ai_frontend_log.log | default(''))"
+
+- name: "AI | Get reboot warning events in fixture namespaces"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Event
+    namespace: "{{ item.namespace }}"
+    field_selectors:
+      - "reason={{ item.reason }}"
+  loop:
+    - { namespace: service-mesh, reason: NetworkNotReady }
+    - { namespace: service-mesh, reason: FailedMount }
+    - { namespace: inventory, reason: NetworkNotReady }
+    - { namespace: inventory, reason: FailedMount }
+    - { namespace: catalog-service, reason: NetworkNotReady }
+    - { namespace: catalog-service, reason: FailedMount }
+    - { namespace: user-imports, reason: NetworkNotReady }
+    - { namespace: user-imports, reason: FailedMount }
+    - { namespace: mcp-demo-logs, reason: NetworkNotReady }
+    - { namespace: mcp-demo-logs, reason: FailedMount }
+    - { namespace: mcp-demo-production, reason: NetworkNotReady }
+    - { namespace: mcp-demo-production, reason: FailedMount }
+    - { namespace: payments-lab, reason: NetworkNotReady }
+    - { namespace: payments-lab, reason: FailedMount }
+  register: hc_ai_events
+  ignore_errors: true
+
+- name: "AI | Record failure if a reboot warning event is still present"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: ' + item.item.reason + ' event still present in ' + item.item.namespace] }}"
+  loop: "{{ hc_ai_events.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.namespace | default('namespace') }}/{{ item.item.reason | default('reason') }}"
+  when: >-
+    item is failed or
+    item.resources | default([]) | length > 0
+
+- name: "AI | Get inventory-app"
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: inventory-app
+    namespace: inventory
+  register: hc_ai_inventory_deploy
+  ignore_errors: true
+
+- name: "AI | Get inventory-app pods"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    namespace: inventory
+    label_selectors:
+      - app=inventory-app
+  register: hc_ai_inventory_pods
+  ignore_errors: true
+
+- name: "AI | Get the inventory disruption budget"
+  kubernetes.core.k8s_info:
+    api_version: policy/v1
+    kind: PodDisruptionBudget
+    name: inventory-app-pdb
+    namespace: inventory
+  register: hc_ai_inventory_pdb
+  ignore_errors: true
+
+- name: "AI | Record failure if the inventory image tag is not laetst"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: inventory-app image does not end in :laetst'] }}"
+  when: >-
+    hc_ai_inventory_deploy is failed or
+    hc_ai_inventory_deploy.resources | default([]) | length == 0 or
+    ((hc_ai_inventory_deploy.resources | default([{}]))[0].spec.template.spec.containers[0].image | default('')) is not match('.*:laetst$')
+
+- name: "AI | Record failure if an inventory pod is not ImagePullBackOff"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: inventory-app pod ' + item.metadata.name + ' is not ImagePullBackOff'] }}"
+  loop: "{{ hc_ai_inventory_pods.resources | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name | default('pod') }}"
+  when: >-
+    (item.status.containerStatuses | default([{}]))[0].state.waiting.reason | default('')
+    not in ['ImagePullBackOff', 'ErrImagePull']
+
+- name: "AI | Record failure if no inventory pods were found"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: no inventory-app pods in inventory'] }}"
+  when: >-
+    hc_ai_inventory_pods is failed or
+    hc_ai_inventory_pods.resources | default([]) | length == 0
+
+- name: "AI | Record failure if the inventory budget does not require 2 pods"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: inventory-app-pdb minAvailable is not 2'] }}"
+  when: >-
+    hc_ai_inventory_pdb is failed or
+    hc_ai_inventory_pdb.resources | default([]) | length == 0 or
+    ((hc_ai_inventory_pdb.resources | default([{}]))[0].spec.minAvailable | default(0) | int) != 2
+
+- name: "AI | Get catalog-index-service"
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: catalog-index-service
+    namespace: catalog-service
+  register: hc_ai_catalog_deploy
+  ignore_errors: true
+
+- name: "AI | Get catalog-index-service pods"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    namespace: catalog-service
+    label_selectors:
+      - app=catalog-index-service
+  register: hc_ai_catalog_pods
+  ignore_errors: true
+
+- name: "AI | Record failure if the catalog probe is not HTTP on port 9200"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: catalog-index-service is not sleep with an HTTP probe on port 9200'] }}"
+  vars:
+    hc_ai_catalog_container: "{{ ((hc_ai_catalog_deploy.resources | default([{}]))[0].spec.template.spec.containers | default([{}]))[0] }}"
+  when: >-
+    hc_ai_catalog_deploy is failed or
+    hc_ai_catalog_deploy.resources | default([]) | length == 0 or
+    (hc_ai_catalog_container.command | default([])) != ['sleep', 'infinity'] or
+    (hc_ai_catalog_container.ports | default([{}]))[0].containerPort | default(0) | int != 9200 or
+    (hc_ai_catalog_container.readinessProbe.httpGet.port | default('')) | string != 'health'
+
+- name: "AI | Record failure if the catalog pod is Ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: catalog-index-service pod ' + item.metadata.name + ' is not Running and unready'] }}"
+  loop: "{{ hc_ai_catalog_pods.resources | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name | default('pod') }}"
+  when: >-
+    item.status.phase | default('') != 'Running' or
+    (item.status.conditions | default([]) | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | list | first | default('False')) == 'True'
+
+- name: "AI | Record failure if no catalog pods were found"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: no catalog-index-service pods in catalog-service'] }}"
+  when: >-
+    hc_ai_catalog_pods is failed or
+    hc_ai_catalog_pods.resources | default([]) | length == 0
+
+- name: "AI | Get user-profile-import pods"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    namespace: user-imports
+    label_selectors:
+      - app=user-profile-import
+  register: hc_ai_import_pods
+  ignore_errors: true
+
+- name: "AI | Record failure if the user-import pod is not Pending on disk-type=ssd-high-iops"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: user-profile-import pod ' + item.metadata.name + ' is not Pending with disk-type=ssd-high-iops'] }}"
+  loop: "{{ hc_ai_import_pods.resources | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name | default('pod') }}"
+  when: >-
+    item.status.phase | default('') != 'Pending' or
+    (item.spec.nodeSelector['disk-type'] | default('')) != 'ssd-high-iops'
+
+- name: "AI | Record failure if no user-import pods were found"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: no user-profile-import pods in user-imports'] }}"
+  when: >-
+    hc_ai_import_pods is failed or
+    hc_ai_import_pods.resources | default([]) | length == 0
+
+- name: "AI | Get the payments namespace"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Namespace
+    name: payments-lab
+  register: hc_ai_payments_ns
+  ignore_errors: true
+
+- name: "AI | Record failure if payments is a cluster-monitoring namespace"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: namespace payments-lab has openshift.io/cluster-monitoring=true, so user-workload rules will not load'] }}"
+  when: >-
+    hc_ai_payments_ns is failed or
+    hc_ai_payments_ns.resources | default([]) | length == 0 or
+    ((hc_ai_payments_ns.resources | default([{}]))[0].metadata.labels['openshift.io/cluster-monitoring'] | default('')) == 'true'
+
+- name: "AI | Get payments deployments"
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: "{{ item }}"
+    namespace: payments-lab
+  loop:
+    - payments-api
+    - postgres
+    - reporting-service
+  register: hc_ai_payments_deploys
+  ignore_errors: true
+
+- name: "AI | Record failure if a payments deployment is not ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: Deployment ' + item.item + ' not ready in payments-lab'] }}"
+  loop: "{{ hc_ai_payments_deploys.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('deployment') }}"
+  when: >-
+    item is failed or
+    item.resources | default([]) | length == 0 or
+    (item.resources[0].status.readyReplicas | default(0) | int) < 1
+
+- name: "AI | Record failure if reporting-service is not v1.0.2"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: reporting-service image does not end in :v1.0.2'] }}"
+  loop: "{{ hc_ai_payments_deploys.results | default([]) }}"
+  loop_control:
+    label: reporting-service
+  when: >-
+    item.item | default('') == 'reporting-service' and (
+      item is failed or
+      item.resources | default([]) | length == 0 or
+      (item.resources[0].spec.template.spec.containers[0].image | default('')) is not match('.*:v1.0.2$')
+    )
+
+- name: "AI | Get payment alert rules"
+  kubernetes.core.k8s_info:
+    api_version: monitoring.coreos.com/v1
+    kind: PrometheusRule
+    name: payment-alerts
+    namespace: payments-lab
+  register: hc_ai_payment_rules
+  ignore_errors: true
+
+- name: "AI | Record failure if a payments alert is missing"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: PrometheusRule payment-alerts is missing ' + item] }}"
+  loop:
+    - PaymentErrorRateHigh
+    - PostgresqlTooManyConnections
+  when: >-
+    hc_ai_payment_rules is failed or
+    hc_ai_payment_rules.resources | default([]) | length == 0 or
+    item not in ((hc_ai_payment_rules.resources | default([{}]))[0].spec.groups | default([]) | map(attribute='rules') | flatten | map(attribute='alert') | list)
+
+- name: "AI | Record failure if payment-alerts is not a leaf-prometheus rule"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: payment-alerts is missing openshift.io/prometheus-rule-evaluation-scope=leaf-prometheus'] }}"
+  when: >-
+    hc_ai_payment_rules is failed or
+    hc_ai_payment_rules.resources | default([]) | length == 0 or
+    ((hc_ai_payment_rules.resources | default([{}]))[0].metadata.labels['openshift.io/prometheus-rule-evaluation-scope'] | default('')) != 'leaf-prometheus'
+
+- name: "AI | Get mcp-demo-production deployments"
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: Deployment
+    name: "{{ item }}"
+    namespace: mcp-demo-production
+  loop:
+    - app-api
+    - app-worker
+  register: hc_ai_production
+  ignore_errors: true
+
+- name: "AI | Record failure if a production deployment is not ready"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: Deployment ' + item.item + ' not ready in mcp-demo-production'] }}"
+  loop: "{{ hc_ai_production.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('deployment') }}"
+  when: >-
+    item is failed or
+    item.resources | default([]) | length == 0 or
+    (item.resources[0].status.readyReplicas | default(0) | int) < 1
+
+- name: "AI | Read failing-pod"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    name: failing-pod
+    namespace: mcp-demo-logs
+  register: hc_ai_failing_pod
+  ignore_errors: true
+
+- name: "AI | Record failure if failing-pod does not log the database error"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: failing-pod command does not print FATAL Database unreachable after 3 retries'] }}"
+  when: >-
+    hc_ai_failing_pod is failed or
+    hc_ai_failing_pod.resources | default([]) | length == 0 or
+    'FATAL Database unreachable after 3 retries' not in ((hc_ai_failing_pod.resources | default([{}]))[0].spec.containers[0].args | default([]) | join(' '))
+
+- name: "AI | Get the cluster ApprovalPolicy"
+  kubernetes.core.k8s_info:
+    api_version: agentic.openshift.io/v1alpha1
+    kind: ApprovalPolicy
+    name: cluster
+  register: hc_ai_approval
+  ignore_errors: true
+
+- name: "AI | Record failure if ApprovalPolicy is missing"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: ApprovalPolicy/cluster is missing'] }}"
+  when: >-
+    hc_ai_approval is failed or
+    hc_ai_approval.resources | default([]) | length == 0
+
+- name: "AI | Get the alerts adapter config"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: ConfigMap
+    name: alerts-adapter-config
+    namespace: openshift-lightspeed
+  register: hc_ai_adapter
+  ignore_errors: true
+
+- name: "AI | Record failure if the alerts adapter config is missing"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: ConfigMap alerts-adapter-config missing in openshift-lightspeed'] }}"
+  when: >-
+    hc_ai_adapter is failed or
+    hc_ai_adapter.resources | default([]) | length == 0
+
+- name: "AI | Get OLSConfig"
+  kubernetes.core.k8s_info:
+    api_version: ols.openshift.io/v1alpha1
+    kind: OLSConfig
+    name: cluster
+  register: hc_ai_ols
+  ignore_errors: true
+
+- name: "AI | Record failure if OLSConfig does not list acs-mcp"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: OLSConfig/cluster does not list mcp server acs-mcp'] }}"
+  when: >-
+    hc_ai_ols is failed or
+    hc_ai_ols.resources | default([]) | length == 0 or
+    ((hc_ai_ols.resources | default([{}]))[0].spec.mcpServers | default([]) | selectattr('name', 'equalto', 'acs-mcp') | list | length) == 0
+
+- name: "AI | Get ClusterServiceVersions for the observability operator"
+  kubernetes.core.k8s_info:
+    api_version: operators.coreos.com/v1alpha1
+    kind: ClusterServiceVersion
+    namespace: openshift-cluster-observability-operator
+  register: hc_ai_coo
+  ignore_errors: true
+
+- name: "AI | Record the Cluster Observability Operator phase"
+  ansible.builtin.set_fact:
+    hc_ai_coo_phase: "{{ (hc_ai_coo.resources | default([]) | selectattr('metadata.name', 'search', 'cluster-observability-operator') | map(attribute='status.phase') | list | first) | default('') }}"
+
+- name: "AI | Record failure if Perses is not installed"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: Cluster Observability Operator is not Succeeded, so Perses dashboards are unavailable'] }}"
+  when: hc_ai_coo is failed or hc_ai_coo_phase != 'Succeeded'
+
+- name: "AI | Get the monitoring UI plugin"
+  kubernetes.core.k8s_info:
+    api_version: observability.openshift.io/v1alpha1
+    kind: UIPlugin
+    name: monitoring
+  register: hc_ai_perses_plugin
+  ignore_errors: true
+
+- name: "AI | Record failure if Perses dashboards are not enabled"
+  ansible.builtin.set_fact:
+    hc_failures: "{{ hc_failures + ['ai: UIPlugin/monitoring does not enable Perses'] }}"
+  when: >-
+    hc_ai_perses_plugin is failed or
+    hc_ai_perses_plugin.resources | default([]) | length == 0 or
+    ((hc_ai_perses_plugin.resources | default([{}]))[0].spec.monitoring.perses.enabled | default(false) | bool) != true

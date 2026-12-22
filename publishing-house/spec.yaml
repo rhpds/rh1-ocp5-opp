@@ -35,7 +35,7 @@ spec:
       status: in_progress
     - id: module-02
       title: "AI Adoption"
-      duration_min: 40
+      duration_min: 55
       status: in_progress
     - id: module-03
       title: "Security and Sovereignty"
@@ -113,7 +113,7 @@ approval_checklist:
       - title: "Virtualization"
         overview: "Students create a RHEL virtual machine named rhel9-lab-vm with the vm_create tool. If Lightspeed does not leave the machine running, students create the same machine from the rhel9-server-small template. They apply rhel10-lab-vm, confirm the hub cluster is compliant through the Compliance Operator and RHACS, and review virtual machine vulnerabilities in the RHACS console."
       - title: "AI Adoption"
-        overview: "Students use OpenShift Lightspeed for four troubleshooting exercises on fixtures setup.sh deploys, then four OpenShift MCP exercises and four RHACS MCP exercises. Execution of agentic runs stays manual."
+        overview: "Students use OpenShift Lightspeed for troubleshooting exercises on fixtures setup.sh deploys, including a payments alert and a Perses chart, then four OpenShift MCP exercises and four RHACS MCP exercises. Execution of agentic runs stays manual."
       - title: "Security and Sovereignty"
         overview: "The patient-portal application is already deployed on local-cluster and aws-us. Students attest the nodes with ZTWIM, attest the frontend on those nodes, enforce TLS on the frontend route and rotate the service certificate, enforce an RHACS runtime behavior policy and verify the pod is killed, then apply an RHACM policy to both clusters and verify it is compliant. The module ends with a policy takeaway and a link to the trusted software supply chain extra."
       - title: "Extra: Trusted software supply chain"
