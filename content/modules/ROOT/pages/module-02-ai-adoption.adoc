@@ -214,7 +214,7 @@ Lightspeed can draw a chart from metrics that are already being scraped and save
 +
 [source,role=execute]
 ----
-Create a PersesDashboard named investigation-hub in namespace mcp-demo-production. Use apiVersion perses.dev/v1alpha2 and kind PersesDashboard, with the dashboard under spec.config. Add one TimeSeriesChart panel. Its query kind is PrometheusTimeSeriesQuery and the query is sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="mcp-demo-production",container!=""}[5m])). Do not change the workloads and do not list metric or label names.
+Create a PersesDashboard named investigation-hub in namespace mcp-demo-production. Use apiVersion perses.dev/v1alpha2 and kind PersesDashboard. spec.config.panels must be a map keyed by cpu, not a list. The cpu entry is kind Panel, plugin kind TimeSeriesChart. queries[0] is kind TimeSeriesQuery and its plugin kind is PrometheusTimeSeriesQuery. The PromQL is sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="mcp-demo-production",container!=""}[5m])). spec.config.layouts is one Grid whose item content $ref is #/spec/panels/cpu. Do not change the workloads and do not search documentation.
 ----
 +
 . When Lightspeed offers to create the dashboard, approve that call. Deny any call that deletes a namespace or changes `app-api` or `app-worker`.
@@ -224,17 +224,19 @@ Create a PersesDashboard named investigation-hub in namespace mcp-demo-productio
 
 Open *Observe > Dashboards*. Select project `mcp-demo-production` and open `investigation-hub`. The chart shows CPU for pods in that namespace.
 
-Confirm the dashboard exists:
+Confirm the dashboard exists and is available:
 
 [source,sh,role=execute]
 ----
-oc get persesdashboard -n mcp-demo-production
+oc get persesdashboard investigation-hub -n mcp-demo-production -o jsonpath='{.status.conditions[?(@.type=="Available")].status}{"\n"}'
 ----
 
-If Lightspeed does not create the object, apply this dashboard:
+The output is `True`. If it is missing or not `True`, replace the object:
 
-[source,yaml,role=execute]
+[source,sh,role=execute]
 ----
+oc delete persesdashboard investigation-hub -n mcp-demo-production --ignore-not-found
+oc apply -f - <<'EOF'
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:
@@ -279,6 +281,7 @@ spec:
                   kind: PrometheusTimeSeriesQuery
                   spec:
                     query: sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="mcp-demo-production",container!=""}[5m]))
+EOF
 ----
 
 === Exercise 6: Read the agentic run for the critical alert
