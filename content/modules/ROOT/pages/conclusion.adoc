@@ -1,61 +1,30 @@
 [[conclusion]]
-
 = Conclusion
 
-[[what-youve-learned]]
-== What You've Learned
+[[openshift-5]]
+== OpenShift 5
 
-You made it through. What you have now is a path you can repeat: put the workload on the cluster you mean, ask Lightspeed before you change anything, and use RHACM and RHACS as the guardrails.
+OpenShift 5 is one platform for the work you already run and the work still coming. Virtual machines and containers sit on the same cluster. You place each one where it belongs, on hardware you operate or in a cloud, and the way you operate stays the same when the workload moves.
 
-Here is what you actually did:
+That flexibility is how you prepare for 2027. The work arriving then is a mix. Some of it stays a virtual machine. Some of it is a container. Some of it is an AI application that needs the same cluster, the same identity, and the same guardrails as everything else. OpenShift 5 takes that mix on one platform, so you are not splitting the foundation underneath it.
 
-=== Virtualization
+AI sits in the workflow. You can ask the platform what it sees, and a person still decides what changes. The value is a faster path to an answer, with someone still accountable for the action.
 
-* Created a RHEL virtual machine with OpenShift Lightspeed, or from a template when Lightspeed would not
-* Ran the RHACS compliance scan for the cluster that hosts the virtual machine, with the OpenShift Virtualization CIS profiles
-* Opened the virtual machine vulnerabilities in RHACS and saw why only `rhel10-lab-vm` had packages to show
+Security and sovereignty stay with the workload. You can say where it runs, who it is, and that the image you are running is one you built and signed. The same rules can follow the application across the fleet.
 
-=== AI Adoption
+[[learn-more]]
+== Learn more
 
-* Asked Lightspeed about the service-mesh timeout, the inventory image tag `laetst`, the catalog probe that had nothing to answer, and `PaymentErrorRateHigh` from `reporting-service` at `v1.0.2`
-* Read the agentic run for `PaymentErrorRateHigh` and left execution unapproved
-* Used the OpenShift MCP server to list pods, read the failing pod's logs, and query CPU, and then denied a namespace delete
-* Used `get_deployments_for_cve` on the RHACS MCP server to name `log4shell` on `production` and `aws-us`
+The product pages and the documentation are the place to go from here.
 
-=== Security and Sovereignty
-
-* Confirmed patient-portal was already running on `local-cluster` and `aws-us`
-* Attested the nodes, then the frontend on those nodes, with Zero Trust Workload Identity Manager
-* Turned the frontend route to HTTPS and watched ZTWIM rotate the frontend certificate
-* Applied an RHACM policy that requires the ZTWIM node attestor, and read `Compliant` on `local-cluster`
-* Read `NonCompliant` on `aws-us`, where patient-portal is running without that agent
-* Rebuilt the frontend from a Red Hat Hardened Image in your Quay registry, signed it with Trusted Artifact Signer, and deployed that image on `local-cluster`
-* Read the signature back in RHACS, verified by the `trusted-artifact-signer` integration
-
-[[key-takeaways]]
-== Key Takeaways
-
-* *Place the workload yourself.* RHACM puts virtual machines and applications on the clusters you choose. Lightspeed is there when you want that work done for you.
-* *Ask, then decide.* Agentic troubleshooting can name the cause. A person still approves the change before it runs. You left execution unapproved on purpose.
-* *A guardrail has to fire.* The RHACM policy requires the node attestor. `local-cluster` meets it. `aws-us` is running the application without that agent.
-* *Identity comes before trust.* ZTWIM attests the node, then the application on that node. The certificate that ends in `/frontend` is the one you chose to trust.
-* *Sign the image you run.* The frontend on `local-cluster` is the build from your Quay. RHACS verifies the Trusted Artifact Signer signature on that image.
-
-[[next-steps]]
-== Next steps
-
-* Use Lightspeed the next time you want the placement work done for you, and still read the call before you approve it
-* Keep ZTWIM in front of any workload that should prove who it is before it reaches systems and data
-* Add the RHACS profiles and RHACM policies for the rules you actually operate under
-* Sign the next image the same way you signed this frontend
-
-[[references]]
-== References
-
+* link:https://www.redhat.com/en/technologies/cloud-computing/openshift-5[Red Hat OpenShift 5^]
+* link:https://www.redhat.com/en/technologies/cloud-computing/openshift-5/intelligent[OpenShift 5 and AI^]
+* link:https://www.redhat.com/en/technologies/cloud-computing/openshift/virtualization[OpenShift Virtualization^]
+* link:https://docs.redhat.com/en/documentation/openshift_container_platform/5.0[OpenShift Container Platform 5.0 documentation^]
+* link:https://docs.redhat.com/en/documentation/openshift_container_platform/5.0/html/overview/index[OpenShift Container Platform 5.0 overview^]
+* link:https://docs.openshift.com/en/essentials/openshift[OpenShift essentials^]
 * link:https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_management_for_kubernetes[Red Hat Advanced Cluster Management documentation^]
 * link:https://docs.redhat.com/en/documentation/red_hat_advanced_cluster_security_for_kubernetes[Red Hat Advanced Cluster Security documentation^]
 * link:https://docs.redhat.com/en/documentation/red_hat_openshift_lightspeed[Red Hat OpenShift Lightspeed documentation^]
-* link:https://docs.redhat.com/en/documentation/red_hat_quay[Red Hat Quay documentation^]
-* link:https://docs.sigstore.dev/cosign/overview[Sigstore cosign documentation^]
 
-That is the loop. Place the workload, ask before you change it, attest who it is, and keep the policy that proves the boundary held.
+That is the platform. One place for virtual machines, containers, and AI, with the control to say where the work runs and who it is.

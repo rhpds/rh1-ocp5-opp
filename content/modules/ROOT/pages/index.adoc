@@ -27,7 +27,7 @@ Three modules:
 * xref:module-01-virtualization.adoc[Module 1: Virtualization] — Create a virtual machine with OpenShift Lightspeed, then look at the security of that guest
 * xref:module-02-ai-adoption.adoc[Module 2: AI Adoption] — Agentic troubleshooting, the OpenShift MCP server, and the RHACS MCP server
 * xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty] — Attest the node and the workload, build and sign your own frontend, deploy it, and read that signature in RHACS
-* xref:conclusion.adoc[Conclusion] — What you did, and where to go next
+* xref:conclusion.adoc[Conclusion] — Why OpenShift 5, and where to read more
 
 [[getting-started]]
 == Getting Started
