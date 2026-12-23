@@ -29,10 +29,8 @@ Here is what you actually did:
 * Turned the frontend route to HTTPS and watched ZTWIM rotate the frontend certificate
 * Applied an RHACM policy that requires the ZTWIM node attestor and the frontend identity, and read `Compliant` on `local-cluster`
 * Read `NonCompliant` on `aws-us`, where patient-portal is running without that agent and without that identity
-
-=== Extra
-
-* Rebuilt the patient-portal frontend from a Universal Base Image in your Quay registry and signed it with Trusted Artifact Signer
+* Rebuilt the frontend from a Universal Base Image in your Quay registry, signed it with Trusted Artifact Signer, and deployed that image on `local-cluster`
+* Read the signature back in RHACS, verified by the `trusted-artifact-signer` integration
 
 [[key-takeaways]]
 == Key Takeaways
@@ -41,7 +39,7 @@ Here is what you actually did:
 * *Ask, then decide.* Agentic troubleshooting can name the cause. A person still approves the change before it runs. You left execution unapproved on purpose.
 * *A guardrail has to fire.* The RHACM policy requires the node attestor and the frontend identity. `local-cluster` meets it. `aws-us` is running the application without them.
 * *Identity comes before trust.* ZTWIM attests the node, then the application on that node. The certificate that ends in `/frontend` is the one you chose to trust.
-* *Sign the image you run.* A base image in your Quay registry, signed with Trusted Artifact Signer, is one you can point at later.
+* *Sign the image you run.* The frontend on `local-cluster` is the build from your Quay. RHACS verifies the Trusted Artifact Signer signature on that image.
 
 [[next-steps]]
 == Next steps

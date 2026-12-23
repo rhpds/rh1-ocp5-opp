@@ -25,10 +25,13 @@
 ** xref:module-03-security-and-sovereignty.adoc#application-certificates[TLS on the Route, and Certificate Rotation]
 ** xref:module-03-security-and-sovereignty.adoc#workload-identity-policy[Workload Identity Policy]
 ** xref:module-03-security-and-sovereignty.adoc#compare-clusters[Compare the Clusters]
+** xref:module-03-security-and-sovereignty.adoc#trusted-supply-chain[Your Own Software]
+** xref:module-03-security-and-sovereignty.adoc#own-the-base[Own the Base Image]
+** xref:module-03-security-and-sovereignty.adoc#build-the-frontend[Build the Frontend]
+** xref:module-03-security-and-sovereignty.adoc#attest-the-image[Attest the Image]
+** xref:module-03-security-and-sovereignty.adoc#run-the-image[Run It]
+** xref:module-03-security-and-sovereignty.adoc#check-attestation[Check the Attestation]
 ** xref:module-03-security-and-sovereignty.adoc#policy-takeaway[Policy Takeaway]
 ** xref:module-03-security-and-sovereignty.adoc#summary[Summary]
-
-* xref:module-04-extra.adoc[Extra: Trusted Software Supply Chain]
-** xref:module-04-extra.adoc#trusted-supply-chain[Trusted Software Supply Chain]
 
 * xref:conclusion.adoc[Conclusion]

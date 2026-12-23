@@ -6,6 +6,8 @@ Sovereignty and security used to be a review you did after the application was b
 
 Red Hat Zero Trust Workload Identity Manager (ZTWIM) attests each node, and attests the application that runs on that node. That is the sovereignty piece: you can show the work is on infrastructure you operate. It is also the security piece: you verify the platform and the application before you trust them.
 
+The identity only matters if the software is yours. After you have attested the node and the frontend, you put a base image in your own registry, build the frontend from it, sign that build, run it on `local-cluster`, and read the signature back in Red Hat Advanced Cluster Security (RHACS).
+
 
 [[application-already-placed]]
 == Let's look at the application
@@ -542,6 +544,204 @@ oc --context aws-us get clusterspiffeid patient-portal-frontend --ignore-not-fou
 
 The policy object lives on the hub. `Compliant` means that cluster already has the node attestor and the frontend identity. `NonCompliant` means `aws-us` is running the application without them. If a cluster has no status yet, wait a few seconds and ask again.
 
+[[trusted-supply-chain]]
+== Your own software
+
+The frontend you just attested is still someone else's image. Owning the software means the base image is in your registry, the build is one you ran, the running pod is that build, and the signature says you are the one who produced it.
+
+You will put a Red Hat Universal Base Image in your Quay, rebuild patient-portal from it, sign that image with Red Hat Trusted Artifact Signer, deploy it on `local-cluster`, and read the signature back in Red Hat Advanced Cluster Security (RHACS).
+
+[[own-the-base]]
+=== Own the base image
+
+.Procedure
+. Log in to Quay, and confirm cosign is on this bastion:
++
+[source,sh,subs="attributes",role="execute"]
+----
+source ~/.bashrc
+cosign version
+podman login https://$QUAY_URL -u $QUAY_USER -p {quay_admin_password}
+----
++
+. Pull a Universal Base Image and push it into your registry. Keep `--remove-signatures` on the push. The registry layout changes on the way in, and the push fails without that flag:
++
+[source,sh,subs="attributes",role="execute"]
+----
+source ~/.bashrc
+podman pull registry.access.redhat.com/ubi8/python-312:1-1775513555
+podman tag registry.access.redhat.com/ubi8/python-312:1-1775513555 $QUAY_URL/$QUAY_USER/python-ubi-312:3.12-golden
+podman push --remove-signatures $QUAY_URL/$QUAY_USER/python-ubi-312:3.12-golden
+----
+
+=== Verify
+
+* `cosign version` prints a version
+* `python-ubi-312:3.12-golden` is in your Quay project
+
+[[build-the-frontend]]
+=== Build the frontend
+
+The Dockerfile still bases both stages on a public Python image. Point both stages at the base image you just pushed, then build and push the frontend.
+
+.Procedure
+. Rebuild and push:
++
+[source,sh,subs="attributes",role="execute"]
+----
+source ~/.bashrc
+cd ~/demo-applications/image-builds/patient-portal-frontend
+sed -i "s|^FROM docker.io/library/python:3.14-slim|FROM $QUAY_URL/$QUAY_USER/python-ubi-312:3.12-golden|g" Dockerfile
+sed -i "s|^FROM docker.io/library/python:3.12-slim|FROM $QUAY_URL/$QUAY_USER/python-ubi-312:3.12-golden|g" Dockerfile
+grep '^FROM' Dockerfile
+podman build -t $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0 .
+podman push $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
+----
+
+=== Verify
+
+* Both `FROM` lines name `python-ubi-312:3.12-golden`
+* `patient-portal-frontend:1.0` is in your Quay project
+
+[NOTE]
+====
+If `~/demo-applications` or cosign is missing, run `bash setup.sh` again from your clone of this lab. That script clones the demo applications and installs cosign.
+====
+
+[[attest-the-image]]
+=== Attest the image
+
+The signature is the attestation. Trusted Artifact Signer issues a short-lived certificate for `jdoe@redhat.com`, and cosign attaches that signature to the image you just pushed.
+
+.Procedure
+. Point cosign at Trusted Artifact Signer. The issuer field name is not the same on every version, so the commands try both, then fall back to the Keycloak route:
++
+[source,sh,subs="attributes",role="execute"]
+----
+source ~/.bashrc
+export TUF_URL=$(oc get tuf -o jsonpath='{.items[0].status.url}' -n trusted-artifact-signer)
+export OIDC_ISSUER_URL=$(oc get fulcio -n trusted-artifact-signer -o jsonpath='{.items[0].spec.config.oidcIssuers[0].issuer}' 2>/dev/null)
+if [ -z "$OIDC_ISSUER_URL" ]; then
+  export OIDC_ISSUER_URL=$(oc get fulcio -n trusted-artifact-signer -o jsonpath='{.items[0].spec.config.OIDCIssuers[0].Issuer}' 2>/dev/null)
+fi
+if [ -z "$OIDC_ISSUER_URL" ]; then
+  KK_HOST=$(oc get route keycloak -n keycloak -o jsonpath='{.spec.host}' 2>/dev/null)
+  if [ -n "$KK_HOST" ]; then export OIDC_ISSUER_URL="https://${KK_HOST}/realms/keycloak"; fi
+fi
+export COSIGN_FULCIO_URL=$(oc get fulcio -o jsonpath='{.items[0].status.url}' -n trusted-artifact-signer)
+export COSIGN_REKOR_URL=$(oc get rekor -o jsonpath='{.items[0].status.url}' -n trusted-artifact-signer)
+export COSIGN_MIRROR=$TUF_URL
+export COSIGN_ROOT=$TUF_URL/root.json
+export COSIGN_OIDC_CLIENT_ID="trusted-artifact-signer"
+export COSIGN_OIDC_ISSUER=$OIDC_ISSUER_URL
+export COSIGN_CERTIFICATE_OIDC_ISSUER=$OIDC_ISSUER_URL
+export COSIGN_YES="true"
+cosign initialize
+echo "$OIDC_ISSUER_URL"
+----
++
+. Stay in this terminal so cosign still has the Trusted Artifact Signer settings. When the terminal prints a browser link, open it and sign in as `jdoe@redhat.com` with password `secure`. Paste the verification code back into the terminal:
++
+[source,sh,subs="attributes",role="execute"]
+----
+source ~/.bashrc
+cosign login $QUAY_URL -u $QUAY_USER -p {quay_admin_password}
+cosign sign $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
+cosign tree $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
+----
+
+=== Verify
+
+* The issuer URL printed before `cosign initialize` is not empty
+* `cosign tree` lists a signature for `patient-portal-frontend:1.0`
+
+[[run-the-image]]
+=== Run it
+
+The signature is on the image in Quay. The cluster is still running the old frontend. Make the repository public so RHACS can read that signature, then point the deployment at the image you signed.
+
+.Procedure
+. Publish the repository, give the `default` service account a pull secret, and roll the frontend onto your image:
++
+[source,sh,subs="attributes",role="execute"]
+----
+source ~/.bashrc
+TOKEN=$(curl -sk -X POST "https://$QUAY_URL/api/v1/user/login" \
+  -H 'Content-Type: application/json' \
+  -d "{\"username\":\"${QUAY_USER}\",\"password\":\"{quay_admin_password}\"}" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')
+curl -sk -X POST "https://$QUAY_URL/api/v1/repository/${QUAY_USER}/patient-portal-frontend/changevisibility" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H 'Content-Type: application/json' \
+  -d '{"visibility":"public"}'
+oc --context local-cluster create secret docker-registry patient-portal-quay -n patient-portal \
+  --docker-server="$QUAY_URL" \
+  --docker-username="$QUAY_USER" \
+  --docker-password="{quay_admin_password}" \
+  --dry-run=client -o yaml | oc --context local-cluster apply -f -
+oc --context local-cluster patch serviceaccount default -n patient-portal --type=merge \
+  -p '{"imagePullSecrets":[{"name":"patient-portal-quay"}]}'
+oc --context local-cluster set image deploy/frontend \
+  frontend="$QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0" -n patient-portal
+oc --context local-cluster rollout status deploy/frontend -n patient-portal --timeout=180s
+----
+
+=== Verify
+
+[source,role="execute"]
+----
+oc --context local-cluster get deploy frontend -n patient-portal -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+oc --context local-cluster get pods -n patient-portal -l app=frontend,pod-template-hash
+----
+
+* The image ends in `patient-portal-frontend:1.0`
+* The frontend pods are `Running`
+
+[[check-attestation]]
+=== Check the attestation
+
+RHACS can only call the signature verified after it knows which signer to trust. Give it the Fulcio certificate from Trusted Artifact Signer, and the identity you just signed in as. Then open the image the frontend is running.
+
+Open the Red Hat Advanced Cluster Security console: {acs_route}[window=blank]
+
+[cols="1,1"]
+|===
+| *RHACS Console Username:* | {acs_portal_username}
+| *RHACS Console Password:* | {acs_portal_password}
+|===
+
+.Procedure
+. Print the certificate and the issuer. Copy both. You will paste them into the console:
++
+[source,role="execute"]
+----
+export COSIGN_FULCIO_URL=$(oc get fulcio -o jsonpath='{.items[0].status.url}' -n trusted-artifact-signer)
+export OIDC_ISSUER_URL=$(oc get fulcio -n trusted-artifact-signer -o jsonpath='{.items[0].spec.config.oidcIssuers[0].issuer}' 2>/dev/null)
+if [ -z "$OIDC_ISSUER_URL" ]; then
+  export OIDC_ISSUER_URL=$(oc get fulcio -n trusted-artifact-signer -o jsonpath='{.items[0].spec.config.OIDCIssuers[0].Issuer}' 2>/dev/null)
+fi
+echo "issuer=${OIDC_ISSUER_URL}"
+curl -fsSL "${COSIGN_FULCIO_URL}/api/v1/rootCertificate"
+----
++
+. In the RHACS console, open *Platform Configuration* → *Integrations*.
+. Scroll to *Signature Integrations* and open *Signature*, then *New integration*.
+. Name it `trusted-artifact-signer`. Expand *Cosign certificates* and click *Add new certificate verification*.
+. The issuer and the identity are regular expressions. Paste the issuer you printed into *Certificate OIDC issuer*. Set *Certificate identity* to `jdoe@redhat.com`. Paste the certificate into *Trusted certificate root*.
+. Leave *Enable transparency log validation* unchecked. That check uses the public Sigstore log unless you point it at this cluster, and the attestation you are reading is the certificate. Save the integration.
+. Open *Vulnerability Management* → *Results*. Stay on *User workloads*, open *Images*, and filter for `patient-portal-frontend`. Open the `1.0` image.
+. Read the signature. It is verified by `trusted-artifact-signer`.
+
+Saving the integration makes RHACS check the signatures it already knows. Give that a minute. RHACS fetches the signature from Quay. If the signature still says unverified, check that the issuer and `jdoe@redhat.com` match what you pasted, then refresh the image.
+
+=== Verify
+
+* The integration `trusted-artifact-signer` exists under Signature Integrations
+* The `patient-portal-frontend:1.0` image in RHACS shows a signature verified by that integration
+* The deployment on `local-cluster` is running that same image
+
+You built the frontend from a base image in your registry, signed it as `jdoe@redhat.com`, and the running workload is that image. RHACS is where you read the attestation back.
+
 [[policy-takeaway]]
 == Policy takeaway
 
@@ -553,6 +753,7 @@ On the fleet that boundary is an RHACM policy. You write down what ZTWIM has to 
 * **Aim it at both clusters.** One placement holds `local-cluster` and `aws-us` to that same guardrail.
 * **Read the difference.** `inform` shows `local-cluster` is attesting the node and the frontend. `aws-us` is running the application without that identity.
 * **Leave it on inform.** The report is the point. `aws-us` does not run the ZTWIM operator, so this policy does not try to create an agent there.
+* **Run an image you signed.** The frontend on `local-cluster` is the build from your Quay, and RHACS verifies that signature with Trusted Artifact Signer.
 
 [[summary]]
 == Summary
@@ -564,8 +765,10 @@ You started at one node and ended at the fleet.
 * `frontend-patient-route` redirects HTTP to HTTPS. ZTWIM rotated the frontend certificate, and the second serial differed from the first.
 * `policy-ztwim-identity` is `inform`. `local-cluster` is `Compliant`: the node attestor is on, and the frontend identity ends in `/frontend`.
 * `aws-us` is `NonCompliant`. Patient-portal is running there without that `SpireAgent` and without that `ClusterSPIFFEID`.
+* You rebuilt the frontend from a Universal Base Image in your Quay, signed it as `jdoe@redhat.com`, and deployed that image on `local-cluster`.
+* RHACS verifies the `patient-portal-frontend:1.0` signature with the `trusted-artifact-signer` integration.
 
 [.text-center]
 image::https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3ODhkZThkZXVxb2twdHloazAzc2VhNWJpeWowenRpeTJoczY3MTAyZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/RIjVnmAtOD4l4c2Ert/giphy.gif[Celebration, width=400, link=self, window=blank]
 
-Proceed to xref:module-04-extra.adoc[the extra module: trusted software supply chain]. That module is optional. The lab conclusion is xref:conclusion.adoc[here] if you skip it.
+Proceed to xref:conclusion.adoc[the conclusion].
