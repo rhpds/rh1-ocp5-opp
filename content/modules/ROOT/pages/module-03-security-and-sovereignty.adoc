@@ -2,14 +2,13 @@
 
 = Security and Sovereignty
 
-The patient-portal application is already running on `local-cluster` and `aws-us`. You do not deploy it in this module. You start at the node and climb up to the fleet.
+Sovereignty and security now sit with the workload. Data residency rules, supply-chain risk, and the need to prove who a workload is have moved that control onto the platform that runs the application. OpenShift is built for that. The same open platform runs on your hardware and in more than one cloud, so the workload can move and the controls stay with it. You can inspect the software, attach policy to the cluster, and verify identity and runtime behavior.
 
-Red Hat Zero Trust Workload Identity Manager (ZTWIM) attests each node, then attests the frontend that runs on that node. You put TLS on the frontend route and rotate the service certificate. A workload security policy checks that this is the same frontend and that its runtime behavior matches the rule you set. Red Hat Advanced Cluster Management (RHACM) is the fleet view, and it comes last. Every policy has a check that shows it was applied.
+Red Hat Zero Trust Workload Identity Manager (ZTWIM) attests each node, and attests the application that runs on that node. Sovereignty depends on knowing the work runs under your control. Security depends on verifying the platform and the application before you trust them. ZTWIM is that check.
 
-The trusted software supply chain is in xref:module-04-extra.adoc[the extra module].
 
 [[application-already-placed]]
-== The application is already placed
+== Let's look at the application
 
 OpenShift GitOps has already placed patient-portal on `local-cluster` and `aws-us`. Confirm both copies before you attest the nodes they run on.
 
@@ -32,15 +31,10 @@ oc --context aws-us get deploy,svc,route -n patient-portal
 * `frontend` is listed on `aws-us`
 * You did not create a new ApplicationSet
 
-[NOTE]
-====
-If a context name differs, run `oc config get-contexts` and use the context for that cluster. If `patient-portal` is missing on one cluster, stay on the cluster where it is present for the attestation, the route, and the policy steps. Do not recreate the application from the wizard.
-====
-
 [[node-attestation]]
 == Attest the node
 
-ZTWIM is already installed. Attestation starts at the node. Each SPIRE agent proves the node it runs on with a Kubernetes projected service account token. The server checks that token and issues an agent SVID. The SPIFFE ID contains `k8s_psat`. A workload on that node can be attested only after this step succeeds.
+Attesting the node is the first trust decision. Sovereignty depends on knowing the machine is one you operate, in a place you control. Security depends on the same check: a workload is only as trustworthy as the node underneath it. ZTWIM attests the node before it will attest the application that runs there.
 
 .Procedure
 . Confirm the node attestor is enabled and the agents are ready:
@@ -50,35 +44,43 @@ ZTWIM is already installed. Attestation starts at the node. Each SPIRE agent pro
 oc get spireagent cluster -n zero-trust-workload-identity-manager -o jsonpath='k8sPSATEnabled={.spec.nodeAttestor.k8sPSATEnabled}{"\n"}k8sEnabled={.spec.workloadAttestors.k8sEnabled}{"\n"}{range .status.conditions[?(@.type=="Ready")]}{.type}={.status} {.message}{"\n"}{end}{range .status.conditions[?(@.type=="DaemonSetAvailable")]}{.type}={.status} {.message}{"\n"}{end}'
 ----
 +
-`k8sPSATEnabled` is `true`. `k8sEnabled` is `true`. `Ready` is `True`, and `DaemonSetAvailable` reports the `spire-agent` pods ready. This section uses the node attestor. The next section uses the workload attestor.
-. List the nodes SPIRE has attested, then show the selectors for one of them. The server binary in this image is `/spire-server`. `agent list` prints every attested node. `agent show` prints the selectors for one SPIFFE ID:
+----
+k8sPSATEnabled=true
+k8sEnabled=true
+Ready=True All components are ready
+DaemonSetAvailable=True DaemonSet spire-agent is healthy with 3/3 pods ready
+----
 +
+. List the agents SPIRE has attested, then show the selectors for one of them. One agent runs on each node, so each block is that node's attestation. The node name is a selector on the agent, `k8s_psat:agent_node_name`.
 [source,role="execute"]
 ----
-SPIRE_POD=$(oc get pod -n zero-trust-workload-identity-manager -l app.kubernetes.io/name=spire-server -o jsonpath='{.items[0].metadata.name}')
-oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- \
-  /spire-server agent list -socketPath /tmp/spire-server/private/api.sock
-AGENT_ID=$(oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- \
-  /spire-server agent list -socketPath /tmp/spire-server/private/api.sock -output json \
-  | jq -r '.agents[0] | "spiffe://\(.id.trust_domain)\(.id.path)"')
+NS=zero-trust-workload-identity-manager
+POD=$(oc get pod -n "$NS" -l app.kubernetes.io/name=spire-server -o jsonpath='{.items[0].metadata.name}')
+spire() {
+  oc exec -n "$NS" "$POD" -c spire-server -- /spire-server "$@" -socketPath /tmp/spire-server/private/api.sock
+}
+
+spire agent list
+AGENT_ID=$(spire agent list | awk '/SPIFFE ID/{print $NF; exit}')
 echo "$AGENT_ID"
-oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- \
-  /spire-server agent show -socketPath /tmp/spire-server/private/api.sock -spiffeID "$AGENT_ID"
+spire agent show -spiffeID "$AGENT_ID"
 ----
 +
-`agent list` prints one block per node. The SPIFFE ID looks like `spiffe://<trust-domain>/spire/agent/k8s_psat/cluster/<node uid>`. `agent show` adds the selectors. Look for `k8s_psat:agent_node_name` and `k8s_psat:cluster:cluster`.
-
-=== Verify
-
-* `agent list` prints a SPIFFE ID containing `k8s_psat` for the nodes in this cluster
-* `agent show` prints `k8s_psat:agent_node_name` and `k8s_psat:cluster:cluster`
+`agent list` prints one block per agent. The SPIFFE ID looks like `spiffe://<trust-domain>/spire/agent/k8s_psat/cluster/<node uid>`. `agent show` adds the selectors. `k8s_psat:agent_node_name` is the node. `k8s_psat:cluster:cluster` is the cluster.
 
 [[workload-identity]]
 == Attest the workload on that node
 
-The agent on an attested node inspects the pod: namespace, service account, and labels. A `ClusterSPIFFEID` says which of those pods may receive an identity. The workload entry lists the attested node as its parent.
+Perfect. Now you need to attest the workload that runs on that node. Here's how it works:
+- The agent on an attested node inspects the pod: namespace, service account, and labels. 
+- A `ClusterSPIFFEID` says which of those pods may receive an identity. 
+- The workload entry lists the attested node as its parent.
 
-ZTWIM enforces that issuance. It does not sit on the network, so a plain connection to patient-portal still succeeds. A connection that requires the attested certificate does not succeed until the workload is registered and the node is attested. OpenShift Service Mesh can apply that rule to every pod. This lab does not install the mesh. You will test the same rule on the frontend identity talking to itself.
+Here's the big reason for ZTWIM,
+
+*ZTWIM enforces that issuance*. It does not sit on the network, so a plain connection to patient-portal still succeeds. A connection that requires the attested certificate does not succeed until the workload is registered and the node is attested.
+
+Let's test it out.
 
 .Procedure
 . Look up the SPIRE server pod again, in case this is a new shell:
@@ -125,8 +127,11 @@ oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- 
   -selector "k8s:pod-uid:${FRONTEND_UID}"
 ----
 +
-The SPIFFE ID ends in `/frontend`. The selector is `k8s:pod-uid` for that frontend pod. `Parent ID` is one of the agent SPIFFE IDs from the node list, and `X509-SVID TTL` is `3600`. ZTWIM also keeps a fallback registration for every other pod. That fallback identity stops at the service account. The `/frontend` suffix is what this registration adds.
-. Fetch a certificate for the frontend identity, and fetch one for a pod that does not match the registration. The operator publishes the SPIRE agent image. An init container uses that image to call the Workload API through the CSI socket and writes `svid.0.pem`, `svid.0.key`, and `bundle.0.pem`:
+The SPIFFE ID ends in `/frontend`. The selector is `k8s:pod-uid` for that frontend pod. `Parent ID` is one of the agent SPIFFE IDs from the node list, and `X509-SVID TTL` is `3600`. 
++
+ZTWIM also keeps a fallback registration for every other pod. That fallback identity stops at the service account. The `/frontend` suffix is what this registration adds.
++
+. Fetch a certificate for the frontend identity, and fetch one for a pod that does not match the registration.
 +
 [source,role="execute"]
 ----
@@ -213,17 +218,26 @@ oc --context local-cluster wait --for=condition=Ready pod/patient-portal-identit
 oc --context local-cluster wait --for=condition=Ready pod/patient-portal-unattested -n patient-portal --timeout=180s
 ----
 +
-. Read the certificate URI on each pod. The frontend URI ends in `/frontend`. The other pod's URI stops at `sa/default`:
+. Read the certificate name on each pod:
 +
 [source,role="execute"]
 ----
 oc --context local-cluster exec -n patient-portal patient-portal-identity -c identity -- \
   openssl x509 -in /opt/spiffe-certs/svid.0.pem -noout -ext subjectAltName
+----
++
+[source,role="execute"]
+----
 oc --context local-cluster exec -n patient-portal patient-portal-unattested -c identity -- \
   openssl x509 -in /opt/spiffe-certs/svid.0.pem -noout -ext subjectAltName
 ----
 +
-. On the attested pod, require a client certificate and talk to that listener from the same workload. The call with the SVID succeeds. The call without it fails. `sleep` on the server keeps the listener up until both clients finish, because `openssl s_server` exits when its input closes. `sleep` on the client without a certificate keeps that connection open long enough to print `certificate required`:
++
+*What was different about the attested pod?*
++
+`patient-portal-identity` is the attested frontend. Its URI ends in `/frontend`, and the certificate also lists `DNS:frontend-service.patient-portal.svc`. `patient-portal-unattested` did not match that registration. Its URI stops at `sa/default`, and it has no DNS name.
++
+. Let's knock twice on the attested pod. The first knock brings the frontend certificate. The second brings nothing to the party.
 +
 [source,role="execute"]
 ----
@@ -244,27 +258,17 @@ sleep 1 | openssl s_client -connect 127.0.0.1:8443 \
   -CAfile /opt/spiffe-certs/bundle.0.pem -brief || true
 '
 ----
++
+Both knocks print `Verification: OK`. That line is the server certificate, and both callers can see it. 
 
-=== Verify
-
-* `agent list` prints a SPIFFE ID containing `k8s_psat` for the nodes in this cluster
-* `entry show` for the frontend pod UID lists a SPIFFE ID ending in `/frontend`, selector `k8s:pod-uid`, and a `Parent ID` from `agent list`
-* `patient-portal-identity` has `svid.0.pem`, and its URI ends in `/frontend`
-* Mutual TLS to `127.0.0.1:8443` with that certificate prints `Verification: OK`
-* The same listener returns `certificate required` when the client presents no certificate
-* `patient-portal-unattested` has a certificate whose URI stops at `sa/default`
-
-[NOTE]
-====
-If either pod stays in `Init:0/1` or `ContainerCreating`, run `oc --context local-cluster describe pod patient-portal-identity -n patient-portal` and `oc --context local-cluster logs -n patient-portal patient-portal-identity -c fetch-svid`. The node attestation and the workload registration are still in SPIRE. The next section puts TLS on the frontend route. Plain traffic to the frontend on port 8080 stays available until that route redirects it, because this application does not require the SVID.
-====
+HOWEVER, the first knock then ends with `DONE`. The second ends with `certificate required`, because the listener asked for a client certificate and none was offered.
 
 [[application-certificates]]
 == TLS on the route, and certificate rotation
 
-The frontend container listens on port 8080 without TLS. The route `frontend-patient-route` publishes that port over HTTP. You turn the route into an edge route so the router terminates TLS, and you redirect plain HTTP to HTTPS.
+Rotating a certificate quickly matters more as algorithms change, including the move toward post-quantum cryptography. You still need to know which workload is presenting the new certificate.
 
-The route hostname is covered by the cluster ingress certificate, which is the certificate clients see. The service certificate is a different certificate. OpenShift service CA writes it for the in-cluster name `frontend-service.patient-portal.svc`, and you rotate that one in this session so the serial changes. ZTWIM rotates the workload SVID on the TTL you set (`1h` on `patient-portal-frontend`).
+The frontend publishes HTTP. Turn the route to HTTPS and redirect HTTP to it. Then let ZTWIM inject the workload certificate and rotate it. The `ttl` on `patient-portal-frontend` is that interval. ZTWIM replaces the certificate about halfway through the interval.
 
 .Procedure
 . Show that the route does not terminate TLS yet:
@@ -275,17 +279,7 @@ oc --context local-cluster get route frontend-patient-route -n patient-portal -o
 ----
 +
 `termination=` is empty until you patch the route.
-. Ask the service CA for a certificate and record the serial:
-+
-[source,role="execute"]
-----
-oc --context local-cluster annotate service frontend-service -n patient-portal \
-  service.beta.openshift.io/serving-cert-secret-name=frontend-serving-cert --overwrite
-until oc --context local-cluster get secret frontend-serving-cert -n patient-portal >/dev/null 2>&1; do sleep 2; done
-oc --context local-cluster get secret frontend-serving-cert -n patient-portal \
-  -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -subject -issuer -serial -dates
-----
-. Require TLS on the route. Edge termination matches the frontend, because the pod still speaks HTTP on port 8080. `Redirect` sends port 80 to HTTPS:
+. Turn the route to HTTPS. The pod still serves HTTP on port 8080, so HTTP requests redirect:
 +
 [source,role="execute"]
 ----
@@ -293,20 +287,101 @@ oc --context local-cluster patch route frontend-patient-route -n patient-portal 
   -p '{"spec":{"tls":{"termination":"edge","insecureEdgeTerminationPolicy":"Redirect"}}}'
 HOST=$(oc --context local-cluster get route frontend-patient-route -n patient-portal -o jsonpath='{.spec.host}')
 echo "$HOST"
-curl -sI "http://${HOST}" | head -n 8
-curl -skI "https://${HOST}" | head -n 8
+curl -sI "http://${HOST}" | head -n 5
+curl -skI "https://${HOST}" | head -n 5
 ----
-. Rotate the service certificate. Deleting the secret causes the service CA to issue a replacement. Copy the new serial and compare it with the serial from the earlier command:
++
+HTTP returns `302` and a `location` that starts with `https://`. HTTPS returns `200`.
+. Tell ZTWIM to rotate the frontend certificate every two minutes:
 +
 [source,role="execute"]
 ----
-oc --context local-cluster delete secret frontend-serving-cert -n patient-portal
-until oc --context local-cluster get secret frontend-serving-cert -n patient-portal >/dev/null 2>&1; do sleep 2; done
-oc --context local-cluster get secret frontend-serving-cert -n patient-portal \
-  -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -serial -dates
-oc --context local-cluster get route frontend-patient-route -n patient-portal \
-  -o jsonpath='termination={.spec.tls.termination}{"\n"}insecure={.spec.tls.insecureEdgeTerminationPolicy}{"\n"}'
+oc --context local-cluster patch clusterspiffeid patient-portal-frontend --type merge -p '{"spec":{"ttl":"2m"}}'
+oc --context local-cluster get clusterspiffeid patient-portal-frontend -o jsonpath='ttl={.spec.ttl}{"\n"}'
 ----
++
+`ttl=2m`. The next certificate ZTWIM issues lasts about two minutes, and ZTWIM replaces it about one minute later.
+. Inject that certificate into a pod ZTWIM attests as the frontend. The SPIFFE CSI driver mounts the workload API. The agent container fetches the certificate and writes it for the second container to read:
++
+[source,role="execute"]
+----
+AGENT_IMAGE=$(oc get csv -n zero-trust-workload-identity-manager -o json | jq -r '.items[] | select(.metadata.name|startswith("zero-trust-workload-identity-manager.")) | .spec.relatedImages[] | select(.name=="spire-agent") | .image')
+oc --context local-cluster apply -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: patient-portal-rotate
+  namespace: patient-portal
+  labels:
+    app: frontend
+spec:
+  serviceAccountName: default
+  securityContext:
+    runAsUser: 1000
+    runAsNonRoot: true
+  containers:
+  - name: agent
+    image: ${AGENT_IMAGE}
+    command: ["sleep", "infinity"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+      runAsNonRoot: true
+    volumeMounts:
+    - name: spiffe-workload-api
+      mountPath: /spiffe-workload-api
+      readOnly: true
+    - name: spiffe-certs
+      mountPath: /opt/spiffe-certs
+  - name: identity
+    image: registry.redhat.io/ubi9/ubi:latest
+    command: ["sleep", "infinity"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+      runAsNonRoot: true
+    volumeMounts:
+    - name: spiffe-certs
+      mountPath: /opt/spiffe-certs
+      readOnly: true
+  volumes:
+  - name: spiffe-workload-api
+    csi:
+      driver: csi.spiffe.io
+      readOnly: true
+  - name: spiffe-certs
+    emptyDir: {}
+EOF
+oc --context local-cluster wait --for=condition=Ready pod/patient-portal-rotate -n patient-portal --timeout=180s
+----
+. Read the certificate ZTWIM just injected. Copy the serial:
++
+[source,role="execute"]
+----
+until oc --context local-cluster exec -n patient-portal patient-portal-rotate -c agent -- \
+  /spire-agent api fetch x509 -socketPath /spiffe-workload-api/spire-agent.sock -write /opt/spiffe-certs
+do
+  sleep 2
+done
+oc --context local-cluster exec -n patient-portal patient-portal-rotate -c identity -- \
+  openssl x509 -in /opt/spiffe-certs/svid.0.pem -noout -serial -dates
+----
++
+`notAfter` is about two minutes after `notBefore`.
+. Wait for ZTWIM to rotate it, then read the serial again:
++
+[source,role="execute"]
+----
+sleep 70
+oc --context local-cluster exec -n patient-portal patient-portal-rotate -c agent -- \
+  /spire-agent api fetch x509 -socketPath /spiffe-workload-api/spire-agent.sock -write /opt/spiffe-certs
+oc --context local-cluster exec -n patient-portal patient-portal-rotate -c identity -- \
+  openssl x509 -in /opt/spiffe-certs/svid.0.pem -noout -serial -dates
+----
++
+The serial is different, and `notBefore` is later than the first certificate. The identity is still the frontend. ZTWIM issued a replacement rather than extending the old certificate.
 
 === Verify
 
@@ -314,12 +389,12 @@ oc --context local-cluster get route frontend-patient-route -n patient-portal \
 * After the patch, `termination=edge` and `insecure=Redirect`
 * `curl` to `http://` the route host returns a redirect
 * `curl` to `https://` the route host returns a response status
-* After the secret is deleted, a new secret appears and the serial is different
-* `patient-portal-frontend` still has `ttl: 1h`, which is the rotation interval for the workload identity
+* `patient-portal-frontend` has `ttl=2m`
+* The second ZTWIM certificate serial is different from the first
 
 [NOTE]
 ====
-If `frontend-service` or `frontend-patient-route` is not on `local-cluster`, run the same commands with `--context aws-us`. If cert-manager is also installed, leave it alone. The service CA is the rotation path for this application. The ingress certificate on the route is unchanged by deleting `frontend-serving-cert`.
+If `frontend-service` or `frontend-patient-route` is not on `local-cluster`, run the same commands with `--context aws-us`. The route uses the router certificate. The serial you compare is the certificate ZTWIM injected into `patient-portal-rotate`.
 ====
 
 
@@ -718,7 +793,7 @@ You started at the node and climbed to the fleet.
 
 * The node proved itself. SPIRE listed an agent identity containing `k8s_psat`.
 * The patient-portal frontend received a workload identity ending in `/frontend`. The pod labeled `app=unattested` received the fallback identity, which stops at the service account.
-* `frontend-patient-route` redirects HTTP to HTTPS, and the service certificate serial changed when you rotated it.
+* `frontend-patient-route` redirects HTTP to HTTPS. ZTWIM rotated the frontend certificate, and the second serial differed from the first.
 * The RHACS behavior policy existed, with runtime enforcement, before `apk update` ran. RHACS killed the pod, and a replacement came back.
 * `policy-patient-portal` is `enforce`. `local-cluster` and `aws-us` are `Compliant`, and `patient-portal-frontend` exists on both.
 

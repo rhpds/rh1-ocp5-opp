@@ -156,7 +156,29 @@ Confirm the tag:
 oc get deploy inventory-app -n inventory -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
 ----
 
-The output ends in `:laetst`.
+The output ends in `:laetst`. An obvious typo.
+
+[discrete]
+=== Fix the issue
+
+Set the image to `registry.access.redhat.com/ubi9/ubi:9.7`. Leave `inventory-app-pdb` as it is. Once two pods are Ready, `PodDisruptionBudgetLimit` clears.
+
+. Ask Lightspeed to make the change. In the same chat, paste:
++
+[source,role=execute]
+----
+Change the inventory-app container image in the inventory namespace from registry.access.redhat.com/ubi9/ubi:laetst to registry.access.redhat.com/ubi9/ubi:9.7. Do not change the PodDisruptionBudget.
+----
++
+. Approve the image change if Lightspeed shows it. Or run the same change yourself:
++
+[source,sh,role=execute]
+----
+oc set image deployment/inventory-app inventory-app=registry.access.redhat.com/ubi9/ubi:9.7 -n inventory
+oc rollout status deployment/inventory-app -n inventory
+----
+
+The pods become `1/1 Running`.
 
 === Exercise 3: Investigate the pod that is not ready
 
@@ -178,6 +200,53 @@ Confirm the probe:
 ----
 oc get deploy catalog-index-service -n catalog-service -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}{"\n"}'
 ----
+
+[discrete]
+=== Fix the issue
+
+The container has to answer `GET /healthz` on port 9200. Leave the readiness probe as it is.
+
+. Ask Lightspeed what to change. Paste:
++
+[source,role=execute]
+----
+What would need to change for catalog-index-service in the catalog-service namespace to become Ready? Do not change any resources.
+----
++
+The reply replaces `sleep infinity` with a process that serves HTTP 200 on `/healthz` at port 9200.
+
+. Ask Lightspeed to make that change. Paste:
++
+[source,role=execute]
+----
+Replace the catalog-index-service command in the catalog-service namespace so it serves HTTP 200 on /healthz at port 9200. Keep the readiness probe.
+----
++
+. Approve the command change if Lightspeed shows it. Or run the same change yourself:
++
+[source,sh,role=execute]
+----
+oc patch deployment catalog-index-service -n catalog-service --type=strategic --patch-file=/dev/stdin <<'EOF'
+spec:
+  template:
+    spec:
+      containers:
+      - name: indexer
+        command:
+        - python3
+        - -c
+        - |
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          class H(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200)
+                  self.end_headers()
+          HTTPServer(("0.0.0.0", 9200), H).serve_forever()
+EOF
+oc rollout status deployment/catalog-index-service -n catalog-service
+----
+
+The pod becomes `1/1 Running`.
 
 === Exercise 4: Investigate the payments alert
 
