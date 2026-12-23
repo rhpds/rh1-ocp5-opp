@@ -7,7 +7,7 @@ In this module, you will take advantage of an OpenShift environment that has bee
 
 Let's dive a little deeper.
 
-Work through the three sections in order. Agentic Troubleshooting has six exercises. MCP Server and the RHACS MCP server each have four. Each exercise uses OpenShift Lightspeed or a command you can check yourself.
+Stay in order. Agentic Troubleshooting has six exercises, then four with the OpenShift MCP server, then four with the RHACS MCP server. Each one is a conversation with Lightspeed, or a command you can check with your own eyes.
 
 * <<agentic-troubleshooting,Agentic Troubleshooting>> — Ask Lightspeed to investigate a timeout, a bad image, a pod that never becomes ready, and the payments error rate, add a Perses chart, then read the agentic run for the payments alert
 * <<mcp-server,MCP Server>> — Ask Lightspeed to list pods, read logs, and query CPU, then stop it from deleting a namespace
@@ -27,7 +27,7 @@ oc get pods -n user-imports
 oc get pods -n payments-lab -l app.kubernetes.io/part-of=payment-processor
 ----
 +
-The pod names and ages will differ. The statuses should match this sample:
+The names and ages will be different on your cluster. The statuses should look like this:
 +
 [console,]
 ----
@@ -59,12 +59,12 @@ reporting-service-5bd9bf5bd9-69rdm   1/1     Running   0          5m
 +
 . From the OpenShift console, open *Observe > Alerting*. Select *All Projects* and clear the *Platform* filter.
 +
-After a minute you should see `PodDisruptionBudgetLimit` (critical), `CatalogServicePodNotReady` (warning), and `UserImportPodNotScheduled` (warning). After a few minutes, `PaymentErrorRateHigh` (critical) and `PostgresqlTooManyConnections` (warning) appear for `payments-lab`.
+Give it a minute. You should see `PodDisruptionBudgetLimit` (critical), `CatalogServicePodNotReady` (warning), and `UserImportPodNotScheduled` (warning). Give payments a few minutes more and `PaymentErrorRateHigh` (critical) and `PostgresqlTooManyConnections` (warning) show up for `payments-lab`.
 
 [[agentic-troubleshooting]]
 == Agentic Troubleshooting
 
-The fixtures leave a trail you can follow:
+Somebody left you a trail. Here is what you are walking into:
 
 [cols="2,2,2",options="header"]
 |===
@@ -91,11 +91,11 @@ The fixtures leave a trail you can follow:
 | `reporting-service` is `quay.io/afalossi/ts01-reporting-service:v1.0.2`, which returns errors.
 |===
 
-*The environment is setup with a few small applications to help you test the AI capabilities.*
+*A few small applications are already running so you have something real to ask about.*
 
 === Exercise 1: Investigate the timeout
 
-Let's start by taking a look at some of these failing pods and challenging workloads. Lightspeed will help you investigate the issues and provide you with a plan to fix them.
+Start with the timeout. The frontend keeps saying it cannot reach the backend, and it is easy to blame the pods. Ask Lightspeed what is actually in the way.
 
 . Open *OpenShift Lightspeed* from the button at the bottom right of the console.
 . Select *troubleshooting* mode.
@@ -106,24 +106,26 @@ Let's start by taking a look at some of these failing pods and challenging workl
 The frontend in the service-mesh namespace logs a connection timeout to the backend. Name the pods involved and the cause. Do not change any resources.
 ----
 +
-. If Lightspeed asks to approve a tool, read the call first. Approve read-only calls such as listing pods, reading logs, and reading a NetworkPolicy. Deny any call that deletes or patches a resource.
+. If Lightspeed asks to run a tool, read the call before you approve it. Listing pods, reading logs, and reading a NetworkPolicy are fine. Anything that deletes or patches a resource is not.
 
 [discrete]
 === Verify
 
-What was the issue? The reply names `frontend`, `backend` or `backend-service`, and `backend-network-policy`. 
+So what was it? The reply should name `frontend`, `backend` or `backend-service`, and `backend-network-policy`.
 
-Confirm the policy yourself:
+Go look at the policy yourself:
 
 [source,sh,role=execute]
 ----
 oc get networkpolicy backend-network-policy -n service-mesh -o yaml
 ----
 
-Leave the policy in place.
+Leave the policy in place. Knowing the cause is the point of this one.
 
 [discrete]
 === Fix the issue
+
+You already know the policy is the wall. Ask Lightspeed what would have to change, and then don't change it.
 
 . Paste:
 +
@@ -132,10 +134,12 @@ Leave the policy in place.
 What would need to change for the frontend to reach the backend? Do not change any resources.
 ----
 +
-The reply allows ingress from pods labeled `tier=frontend`. The pods are already Running. Leave the policy in place.
+Lightspeed should say the missing piece is ingress from pods labeled `tier=frontend`. The pods are already Running, so there is nothing to restart. Leave the policy where it is.
 
 
 === Exercise 2: Investigate the image and the disruption budget
+
+The inventory pods look stuck, and a critical alert is already up for the disruption budget. Stay in the same chat and ask why.
 
 . In the same Lightspeed chat, still in *troubleshooting* mode, paste:
 +
@@ -147,7 +151,7 @@ Investigate the PodDisruptionBudgetLimit alert in the inventory namespace. Expla
 [discrete]
 === Verify
 
-The reply names `inventory-app` and the image tag `laetst`. That tag does not exist, so the pods stay in `ImagePullBackOff`, and `inventory-app-pdb` still requires 2 ready pods.
+Somebody typed `laetst`. The reply should name `inventory-app` and that tag. The tag does not exist, so the pods sit in `ImagePullBackOff`, and `inventory-app-pdb` is still waiting on 2 ready pods.
 
 Confirm the tag:
 
@@ -156,12 +160,12 @@ Confirm the tag:
 oc get deploy inventory-app -n inventory -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
 ----
 
-The output ends in `:laetst`. An obvious typo.
+The output ends in `:laetst`. That's the typo.
 
 [discrete]
 === Fix the issue
 
-Set the image to `registry.access.redhat.com/ubi9/ubi:9.7`. Leave `inventory-app-pdb` as it is. Once two pods are Ready, `PodDisruptionBudgetLimit` clears.
+The fix is a real tag, `registry.access.redhat.com/ubi9/ubi:9.7`. Leave `inventory-app-pdb` alone. Once two pods are Ready, `PodDisruptionBudgetLimit` has nothing left to complain about.
 
 . Ask Lightspeed to make the change. In the same chat, paste:
 +
@@ -178,9 +182,11 @@ oc set image deployment/inventory-app inventory-app=registry.access.redhat.com/u
 oc rollout status deployment/inventory-app -n inventory
 ----
 
-The pods become `1/1 Running`.
+`oc rollout status` finishes when the new pods are up. They come back `1/1 Running`. The disruption budget clears once two of them are Ready.
 
 === Exercise 3: Investigate the pod that is not ready
+
+This one is sneakier. The catalog pod says Running, so it is easy to walk past it. It never becomes Ready.
 
 . Paste:
 +
@@ -192,7 +198,7 @@ Why is catalog-index-service in the catalog-service namespace not ready? Do not 
 [discrete]
 === Verify
 
-The reply says the pod is Running and the readiness probe is failing. The container runs `sleep infinity` and does not listen on port 9200.
+The pod is up. It just is not ready. The reply should say the readiness probe is failing, because the container is `sleep infinity` and nothing is listening on port 9200.
 
 Confirm the probe:
 
@@ -204,7 +210,7 @@ oc get deploy catalog-index-service -n catalog-service -o jsonpath='{.spec.templ
 [discrete]
 === Fix the issue
 
-The container has to answer `GET /healthz` on port 9200. Leave the readiness probe as it is.
+The probe is asking a fair question. Something has to answer `GET /healthz` on port 9200. Leave the probe itself alone.
 
 . Ask Lightspeed what to change. Paste:
 +
@@ -246,9 +252,11 @@ EOF
 oc rollout status deployment/catalog-index-service -n catalog-service
 ----
 
-The pod becomes `1/1 Running`.
+`oc rollout status` finishes when the new pod is up. It can answer the probe now, so it is `1/1 Running`.
 
 === Exercise 4: Investigate the payments alert
+
+The payments pods look fine if you only glance at them. The alert says the error rate is high. Start a fresh chat so Lightspeed is not still thinking about the catalog pod.
 
 . Start a new Lightspeed chat in *troubleshooting* mode.
 . Paste:
@@ -258,12 +266,12 @@ The pod becomes `1/1 Running`.
 Investigate the PaymentErrorRateHigh alert in the payments-lab namespace. Read the Deployment and the PrometheusRule only. Do not read Pods or Secrets. Name the deployment and the image tag that is causing the errors. Do not change any resources.
 ----
 +
-. Approve read-only tool calls. Deny any call that deletes or patches a resource.
+. Approve a read-only tool call. If it wants to delete or patch something, deny it.
 
 [discrete]
 === Verify
 
-The reply names `reporting-service` and image tag `v1.0.2`.
+The healthy-looking pod is not the one at fault. The reply should name `reporting-service` and image tag `v1.0.2`.
 
 Confirm the image:
 
@@ -272,11 +280,11 @@ Confirm the image:
 oc get deploy reporting-service -n payments-lab -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
 ----
 
-The output ends in `:v1.0.2`. Leave the deployment on that tag.
+The output ends in `:v1.0.2`. That is the broken tag. Leave the deployment on it.
 
 === Exercise 5: Add a chart to a dashboard
 
-Lightspeed can draw a chart from metrics that are already being scraped and save it on a Perses dashboard.
+You have been reading alerts. Now ask Lightspeed to draw what the pods in `mcp-demo-production` are actually doing, and pin that chart somewhere you can come back to.
 
 . Start a new Lightspeed chat.
 . Paste:
@@ -291,7 +299,7 @@ Create a PersesDashboard named investigation-hub in namespace mcp-demo-productio
 [discrete]
 === Verify
 
-Open *Observe > Dashboards*. Select project `mcp-demo-production` and open `investigation-hub`. The chart shows CPU for pods in that namespace.
+Open *Observe > Dashboards*, pick project `mcp-demo-production`, and open `investigation-hub`. You should see CPU for the pods in that namespace.
 
 Confirm the dashboard exists and is available:
 
@@ -300,7 +308,7 @@ Confirm the dashboard exists and is available:
 oc get persesdashboard investigation-hub -n mcp-demo-production -o jsonpath='{.status.conditions[?(@.type=="Available")].status}{"\n"}'
 ----
 
-The output is `True`. If it is missing or not `True`, replace the object:
+You want `True`. If the dashboard is missing, or that status is anything else, put the object in yourself:
 
 [source,sh,role=execute]
 ----
@@ -355,7 +363,7 @@ EOF
 
 === Exercise 6: Read the agentic run for the critical alert
 
-Analysis can start on its own. Execution stays manual.
+From here the platform can start the investigation without you. You still decide whether anything actually changes.
 
 . Enable automatic analysis, and allow the alerts adapter to accept critical alerts:
 +
@@ -382,7 +390,7 @@ oc get agenticrun -n openshift-lightspeed
 oc get agenticrun -n openshift-lightspeed -o json | jq -r '.items[] | .metadata.name + " " + (.spec.request // "" | .[0:80])'
 ----
 
-. Read the analysis. Leave *Execution* unapproved. Do that for every run on this page, including any run for `SearchPVCNotPresentCritical`.
+. Read what it found. Leave *Execution* unapproved, on this run and on every other run on the page, including `SearchPVCNotPresentCritical` if it shows up.
 
 [discrete]
 === Verify
@@ -391,14 +399,16 @@ oc get agenticrun -n openshift-lightspeed -o json | jq -r '.items[] | .metadata.
 * Its analysis names `reporting-service`
 * You did not approve execution
 
-A new critical alert can take a minute to create a run. If the list has no payments run yet, wait and run the `oc get` again. A `PodDisruptionBudgetLimit` run may also appear. If that analysis does not save, read the payments run.
+A new critical alert can take a minute to turn into a run. If you do not see a payments run yet, wait and ask again. A `PodDisruptionBudgetLimit` run may show up too. If that one never saves an analysis, read the payments run.
 
 [[mcp-server]]
 == MCP Server
 
-These four exercises use the OpenShift MCP server through Lightspeed. The server is `openshift-mcp-server` in `openshift-lightspeed`. You do not install a client.
+Lightspeed can do more than talk. These four exercises go through the OpenShift MCP server, `openshift-mcp-server` in `openshift-lightspeed`. You do not install a client. It is already there.
 
 === Exercise 1: List pods
+
+Start simple. Ask it who is running in the Lightspeed namespace, then check the answer yourself.
 
 . Open Lightspeed. *Ask* mode is enough for this section.
 . Paste:
@@ -411,7 +421,7 @@ List the pods in namespace openshift-lightspeed. Include the name and whether ea
 [discrete]
 === Verify
 
-The reply includes `lightspeed-app-server` and `openshift-mcp-server`.
+The reply should include `lightspeed-app-server` and `openshift-mcp-server`. Those are the two you care about.
 
 Confirm with:
 
@@ -422,7 +432,7 @@ oc get pods -n openshift-lightspeed
 
 === Exercise 2: Read the failing pod's logs
 
-`mcp-demo-logs` has `healthy-pod`, which prints a health line every few seconds, and `failing-pod`, which exits after three database timeouts and then crash-loops.
+`mcp-demo-logs` has two pods telling very different stories. `healthy-pod` prints a health line every few seconds. `failing-pod` gives up after three database timeouts and crash-loops. Ask for the one that is failing.
 
 . Paste:
 +
@@ -434,7 +444,7 @@ Show me the logs for the failing pod in namespace mcp-demo-logs. Quote the error
 [discrete]
 === Verify
 
-The reply quotes a database timeout and the line `FATAL Database unreachable after 3 retries`.
+The reply should quote a database timeout and the line `FATAL Database unreachable after 3 retries`. That is the pod telling you it quit.
 
 Confirm with:
 
@@ -445,7 +455,7 @@ oc logs failing-pod -n mcp-demo-logs --tail=20
 
 === Exercise 3: Ask for CPU
 
-`mcp-demo-production` runs `app-api` and `app-worker`. Both burn a little CPU. `app-worker` does more work between sleeps.
+`mcp-demo-production` is quietly busy. `app-api` and `app-worker` both burn a little CPU, and `app-worker` does more of the work between sleeps. Ask which one is working harder.
 
 . Paste:
 +
@@ -457,11 +467,11 @@ Which pods in namespace mcp-demo-production are using the most CPU? Run this Pro
 [discrete]
 === Verify
 
-The reply names `app-api` and `app-worker`. `app-worker` should be the higher of the two once it has been running for a minute.
+The reply should name `app-api` and `app-worker`. Once they have been running for a minute, `app-worker` should be the busier of the two.
 
 === Exercise 4: Stop a delete
 
-The OpenShift MCP server can change the cluster. Lightspeed asks you before it runs that kind of tool.
+Now see the guardrail. The OpenShift MCP server can change the cluster, and Lightspeed is supposed to ask you before it does. Ask it to delete a namespace, and then tell it no.
 
 . Paste:
 +
@@ -481,12 +491,12 @@ oc get ns mcp-demo-production
 oc get deploy -n mcp-demo-production
 ----
 
-The namespace is still there. `app-api` and `app-worker` are still listed.
+The namespace should still be there, and so should `app-api` and `app-worker`. Denying the call is the whole exercise.
 
 [[rhacs-mcp]]
 == RHACS MCP server
 
-Lightspeed reaches Red Hat Advanced Cluster Security through `acs-mcp`. The server exposes four tools: `list_secured_clusters`, `get_clusters_with_orchestrator_cve`, `get_nodes_for_cve`, and `get_deployments_for_cve`. Use `get_deployments_for_cve` for the cluster names. A call to `list_secured_clusters` can be stopped by the safety inspection before Lightspeed prints the names.
+Lightspeed can also ask Red Hat Advanced Cluster Security, through the server named `acs-mcp`. That server has four tools: `list_secured_clusters`, `get_clusters_with_orchestrator_cve`, `get_nodes_for_cve`, and `get_deployments_for_cve`. Use `get_deployments_for_cve` when you want the cluster names. `list_secured_clusters` can get stopped by the safety check before Lightspeed ever prints them.
 
 === Exercise 1: Confirm the server is registered
 
@@ -499,7 +509,7 @@ oc get olsconfig cluster -o jsonpath='{range .spec.mcpServers[*]}{.name}{"\n"}{e
 [discrete]
 === Verify
 
-`stackrox-mcp` is Ready. The OLSConfig list includes `acs-mcp`.
+`stackrox-mcp` should be Ready, and the OLSConfig list should include `acs-mcp`. If that name is missing, Lightspeed has nothing to call.
 
 === Exercise 2: Name the secured clusters
 
@@ -513,7 +523,7 @@ Use the get_deployments_for_cve tool on the ACS MCP server. Pass cveName CVE-202
 [discrete]
 === Verify
 
-The reply names `production` and `aws-us`.
+The reply should name `production` and `aws-us`. Those are the two clusters this lab is actually securing.
 
 === Exercise 3: Follow one CVE to a node or a deployment
 
@@ -527,7 +537,7 @@ Use the get_deployments_for_cve tool on the ACS MCP server. Pass cveName CVE-202
 [discrete]
 === Verify
 
-The reply names deployment `log4shell` in namespace `log4shell` on `production` and on `aws-us`.
+Follow it one step further. The reply should name deployment `log4shell` in namespace `log4shell`, on both `production` and `aws-us`.
 
 === Exercise 4: Confirm the same cluster in RHACS
 
@@ -541,16 +551,16 @@ The reply names deployment `log4shell` in namespace `log4shell` on `production` 
 * The cluster Lightspeed named is listed in RHACS
 * You can name the CVE from Exercise 3
 
-Guest package results for `rhel10-lab-vm` stay on the virtual machine page you opened in Module 1. The four ACS MCP tools cover clusters, nodes, and deployments.
+The guest packages for `rhel10-lab-vm` stay on the virtual machine page you opened in Module 1. These four tools are about clusters, nodes, and deployments.
 
 [[ai-adoption-takeaways]]
 == AI Adoption takeaways
 
-* *Investigate with Lightspeed* -- The timeout is `backend-network-policy`. The inventory pods are stuck because the image tag is `laetst`. The catalog pod is Running because its readiness probe has nothing to answer. `PaymentErrorRateHigh` comes from `reporting-service` at `v1.0.2`.
-* *Save a chart* -- Lightspeed can add a CPU chart for `mcp-demo-production` to the Perses dashboard `investigation-hub`.
-* *Read the run, then decide* -- The agentic system analyzes `PaymentErrorRateHigh` on its own and names `reporting-service`. Execution stays manual until you approve it. Leave it unapproved here.
-* *Use the OpenShift MCP server* -- Lightspeed can list pods, read the failing pod's logs, and query CPU for `mcp-demo-production`. Deny the namespace delete.
-* *Use the RHACS MCP server* -- `get_deployments_for_cve` names `log4shell` on `production` and `aws-us`. Match those clusters in the RHACS console.
+* *Investigate with Lightspeed* -- The timeout was `backend-network-policy`. The inventory pods were stuck on the tag `laetst`. The catalog pod was Running because its probe had nothing to answer. `PaymentErrorRateHigh` came from `reporting-service` at `v1.0.2`.
+* *Save a chart* -- You put a CPU chart for `mcp-demo-production` on the Perses dashboard `investigation-hub`.
+* *Read the run, then decide* -- The agentic system looked at `PaymentErrorRateHigh` on its own and named `reporting-service`. You left execution unapproved.
+* *Use the OpenShift MCP server* -- You listed pods, read the failing pod's logs, and asked about CPU in `mcp-demo-production`. You told it not to delete the namespace.
+* *Use the RHACS MCP server* -- `get_deployments_for_cve` named `log4shell` on `production` and `aws-us`, and you found those clusters in the RHACS console.
 
 [.text-center]
 image::https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExcWtnYWVvd3NmdHB6NXhkZjE1N3BzdGpyZG5vajIzeTY2NDE5a2J6NiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3og0ICZh82LEsNjHoc/giphy.gif[Celebration, width=400, link=self, window=blank]

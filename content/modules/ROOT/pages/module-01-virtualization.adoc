@@ -33,8 +33,8 @@ image::01-lightspeed-open.png[Fleet virtualization VirtualMachines page with the
 Use the vm_create tool. Do not use vm_create_from_template and do not look for a VirtualMachineTemplate. Create a VirtualMachine named rhel9-lab-vm in the default namespace. Set workload to rhel9, size to small, storage to 30Gi, and set autostart to true. The boot source is the Ready DataSource named rhel9 in openshift-virtualization-os-images.
 ----
 +
-. Read the reply before you approve anything. Accept the call only when the tool is `vm_create`, the name is `rhel9-lab-vm`, the namespace is `default`, and the workload is `rhel9`. Approve that call once. Deny a later call that changes the name or the workload.
-. If Lightspeed shows an *Apply* or *Create* action, approve it. Wait until the virtual machine status is *Running*. This can take a few minutes. The reply names `rhel9-lab-vm` in the `default` namespace, with workload `rhel9` and size `small`.
+. Pause before you approve anything. You want the tool to be `vm_create`, the name `rhel9-lab-vm`, the namespace `default`, and the workload `rhel9`. Approve that one call. If a later call tries to rename it or change the workload, deny it.
+. If Lightspeed offers *Apply* or *Create*, go ahead. Then wait. A new virtual machine can take a few minutes to reach *Running*. The reply should name `rhel9-lab-vm` in `default`, with workload `rhel9` and size `small`.
 +
 .Lightspeed confirms rhel9-lab-vm
 image::01-lightspeed-vm-created.png[Lightspeed confirms rhel9-lab-vm was created in the default namespace with workload rhel9 and size small,link=self,window=blank,width=100%]
@@ -47,7 +47,7 @@ image::01-lightspeed-vm-created.png[Lightspeed confirms rhel9-lab-vm was created
 oc get vm -A
 ----
 
-Expected output is the virtual machine you just created. Status should be `Running`:
+You should see the machine you just asked for, and it should already be `Running`:
 
 ----
 [lab-user@bastion rh1-ocp5-opp]$ oc get vm -A
@@ -90,7 +90,7 @@ rhel9-lab-vm
 oc get vm -A
 ----
 
-Expected output is the virtual machine you just created. Status should be `Running`:
+You should see the machine you just asked for, and it should already be `Running`:
 
 ----
 [lab-user@bastion rh1-ocp5-opp]$ oc get vm -A
@@ -104,7 +104,7 @@ default     rhel9-lab-vm   22s   Running   True
 
 Ok. So you used AI to create a VM, but let's make a more secure version and manage our VMs as code. To do this, you will need to add the RHACS agent to the VM and ensure some basic security policies are in place.
 
-With RHACS, package results come from a guest that is registered with Red Hat and is running the RHACS 5.0 guest agent. `rhel10-lab-vm` does that work at first boot. The manifest attaches the lab Red Hat credentials, enables the RHEL 10 repositories, starts the guest agent, and updates packages.
+RHACS can only tell you about packages inside a guest that is registered with Red Hat and running the RHACS 5.0 guest agent. `rhel10-lab-vm` does that for you at first boot. The manifest attaches the lab credentials, turns on the RHEL 10 repositories, starts the guest agent, and updates packages.
 
 [discrete]
 === Create the virtual machine with the RHACS agent
@@ -124,7 +124,7 @@ console output:
 virtualmachine.kubevirt.io/rhel10-lab-vm created
 ----
 +
-. While you wait for the the virtual machine to come up. Let's take a look at the manifest and see what it does.
+. While that virtual machine comes up, open the manifest and see what you just applied.
 
 [source,role="execute"]
 ----
@@ -132,7 +132,7 @@ cat ~/rh1-ocp5-opp/setup/rhel10-lab-vm.yaml
 ----
 +
 
-NOTE: There are a lot more configuration option available to the administrators. From 'architecture: amd64' to 'affinity: anti-affinity' to 'node selector' to 'tolerations'.
+There is a lot more an administrator can set in here, from `architecture: amd64` to affinity, a node selector, and tolerations. This lab keeps the manifest small on purpose.
 
 [discrete]
 === Verify
@@ -157,7 +157,7 @@ rhel10-lab-vm   22s   Running   True
 
 *Now we have two virtual machines, but we need to ensure they are compliant.*
 
-With the CIS Red Hat OpenShift Virtual Machine Extension Benchmark you can scan the clusters that runs OpenShift Virtualization for their compliance posture.
+The CIS benchmark for OpenShift Virtualization is how you check that the clusters hosting these machines are configured the way you expect.
 
 .Procedure
 . Open the *Red Hat Advanced Cluster Security* tab.
@@ -245,7 +245,7 @@ image::01-rhacs-rhel10-cve-detail.png[Expanded critical CVE-2026-99362 on rhel10
 
 The Migration Toolkit for Virtualization is here to help you migrate your virtual machines to OpenShift Virtualization. 
 
-The toolkit moves virtual machines from another platform onto OpenShift Virtualization, so those guests run on the same cluster as your containers. You connect a source, map its networks and storage onto this cluster, and then run a migration plan for the virtual machines you choose.
+Think of it as the moving truck. You point it at a source, tell it how that source's networks and storage map onto this cluster, and then you pick which virtual machines come along.
 
 .Procedure
 . In the OpenShift console, stay in the *Core platform* perspective.
@@ -254,15 +254,15 @@ The toolkit moves virtual machines from another platform onto OpenShift Virtuali
 .Migration for Virtualization overview
 image::01-mtv-overview.png[Migration for Virtualization overview, with source platforms and an empty migration history,link=self,window=blank,width=100%]
 . Read the sources on the welcome card: Amazon EC2, OpenShift Virtualization, OpenStack, an Open Virtual Appliance, Microsoft Hyper-V, Nutanix AHV, Red Hat Virtualization, and VMware vSphere.
-. Open *Providers*, *Migration plans*, *Network maps*, and *Storage maps*. Each list is empty. This lab has no external source connected, and the overview shows `0` migrated virtual machines. However, You could provide the toolkit access to your environments if you wish to review the migration process.
+. Open *Providers*, *Migration plans*, *Network maps*, and *Storage maps*. Each list is empty. Nothing is connected in this lab, and the overview shows `0` migrated virtual machines. If you wanted to try a real move, this is where you would hand the toolkit a source.
 
 [[virtualization-takeaways]]
 == Virtualization takeaways
 
-* Running virtual machines on OpenShift is a great way to modernize your workload.
-* Containers and VMs managed by a single platform  enables a single management plane for both.
-* You can use RHACS and the existing security and compliance tools to facilitate the migration onto OpenShift virtualization.
-* There are tools like the Migration Toolkit for Virtualization that can help you migrate your virtual machines to OpenShift virtualization.
+* A virtual machine on OpenShift is how you modernize one workload without throwing the rest away.
+* Containers and virtual machines share one management plane, so you stop keeping a second stack just to look at the guests.
+* RHACS and the compliance tools you already have come with the platform. Use them on the way over.
+* When you are ready to move guests from somewhere else, the Migration Toolkit for Virtualization is the truck.
 
 [.text-center]
 image::https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjExaHNuaGJoenozbDg5dnZ6eXNwbmluazg2MDM3c2doMHRybnV0YnJ6bSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/VhWVAa7rUtT3xKX6Cd/giphy.gif[Celebration, width=400, link=self, window=blank]

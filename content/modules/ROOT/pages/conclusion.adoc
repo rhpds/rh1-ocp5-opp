@@ -5,51 +5,51 @@
 [[what-youve-learned]]
 == What You've Learned
 
-Congratulations on completing this lab. You have a practical path for management and security on OpenShift 5: place workloads on the right clusters, run AI on the platform you manage, and use RHACM and RHACS as the guardrails.
+You made it through. What you have now is a path you can repeat: put the workload on the cluster you mean, ask Lightspeed before you change anything, and use RHACM and RHACS as the guardrails.
 
-Throughout this lab, you:
+Here is what you actually did:
 
 === Virtualization
 
-* Created a RHEL virtual machine with OpenShift Lightspeed, or from a template when Lightspeed did not
-* Checked OpenShift Virtualization compliance for the cluster that hosts the virtual machine, using the Compliance Operator and RHACS
-* Reviewed virtual machine vulnerabilities in RHACS
+* Created a RHEL virtual machine with OpenShift Lightspeed, or from a template when Lightspeed would not
+* Ran the RHACS compliance scan for the cluster that hosts the virtual machine, with the OpenShift Virtualization CIS profiles
+* Opened the virtual machine vulnerabilities in RHACS and saw why only `rhel10-lab-vm` had packages to show
 
 === AI Adoption
 
-* Investigated the service-mesh timeout, the inventory image tag, and the catalog readiness probe with OpenShift Lightspeed
-* Read the agentic run for `PodDisruptionBudgetLimit` and left execution unapproved
-* Used the OpenShift MCP server to list pods, read logs, and query CPU, and denied a namespace delete
-* Used the RHACS MCP server to list secured clusters and the nodes or deployments for a CVE
+* Asked Lightspeed about the service-mesh timeout, the inventory image tag `laetst`, the catalog probe that had nothing to answer, and `PaymentErrorRateHigh` from `reporting-service` at `v1.0.2`
+* Read the agentic run for `PaymentErrorRateHigh` and left execution unapproved
+* Used the OpenShift MCP server to list pods, read the failing pod's logs, and query CPU, and then denied a namespace delete
+* Used `get_deployments_for_cve` on the RHACS MCP server to name `log4shell` on `production` and `aws-us`
 
 === Security and Sovereignty
 
-* Confirmed patient-portal was already running on local-cluster and aws-us
+* Confirmed patient-portal was already running on `local-cluster` and `aws-us`
 * Attested the nodes, then the frontend on those nodes, with Zero Trust Workload Identity Manager
-* Enforced TLS on the frontend route and rotated the service certificate
-* Enforced an RHACS runtime behavior policy on that workload and verified the policy object and the pod kill
-* Applied an RHACM policy for that application on both clusters and verified it was compliant
+* Turned the frontend route to HTTPS and watched ZTWIM rotate the frontend certificate
+* Applied an RHACM policy that requires the ZTWIM node attestor and the frontend identity, and read `Compliant` on `local-cluster`
+* Read `NonCompliant` on `aws-us`, where patient-portal is running without that agent and without that identity
 
 === Extra
 
-* Rebuilt the patient-portal frontend from a Universal Base Image and signed it with Trusted Artifact Signer
+* Rebuilt the patient-portal frontend from a Universal Base Image in your Quay registry and signed it with Trusted Artifact Signer
 
 [[key-takeaways]]
 == Key Takeaways
 
-* *Place the workload yourself* -- RHACM puts virtual machines, clusters, and applications on the clusters you choose. OpenShift Lightspeed is the hands-off alternative for that placement.
-* *Ask Lightspeed before you change the cluster* -- agentic troubleshooting proposes a fix, and a person still approves it before it runs.
-* *Guardrails limit the attack surface* -- RHACS shows the vulnerability and the runtime behavior, then enforces the policy. RHACM policy keeps a region in bounds.
-* *Identity is the next control* -- Red Hat Zero Trust Workload Identity Manager (ZTWIM) is how containers, virtual machines, and AI applications get multi-factor, keyless access to systems and data.
-* *The image you run should be one you signed* -- a golden base image in Quay, signed with Trusted Artifact Signer, stays inside the platform you manage.
+* *Place the workload yourself.* RHACM puts virtual machines and applications on the clusters you choose. Lightspeed is there when you want that work done for you.
+* *Ask, then decide.* Agentic troubleshooting can name the cause. A person still approves the change before it runs. You left execution unapproved on purpose.
+* *A guardrail has to fire.* The RHACM policy requires the node attestor and the frontend identity. `local-cluster` meets it. `aws-us` is running the application without them.
+* *Identity comes before trust.* ZTWIM attests the node, then the application on that node. The certificate that ends in `/frontend` is the one you chose to trust.
+* *Sign the image you run.* A base image in your Quay registry, signed with Trusted Artifact Signer, is one you can point at later.
 
 [[next-steps]]
 == Next steps
 
-* Use OpenShift Lightspeed when you want the same placement work done for you
-* Add ZTWIM so each workload authenticates to the systems and data it is allowed to reach
-* Expand the RHACS profiles and RHACM policies for the regulations you operate under
-* Keep signing the images that land on the clusters
+* Use Lightspeed the next time you want the placement work done for you, and still read the call before you approve it
+* Keep ZTWIM in front of any workload that should prove who it is before it reaches systems and data
+* Add the RHACS profiles and RHACM policies for the rules you actually operate under
+* Sign the next image the same way you signed this frontend
 
 [[references]]
 == References
@@ -60,4 +60,4 @@ Throughout this lab, you:
 * link:https://docs.redhat.com/en/documentation/red_hat_quay[Red Hat Quay documentation^]
 * link:https://docs.sigstore.dev/cosign/overview[Sigstore cosign documentation^]
 
-You now have a practical blueprint for management and security on OpenShift 5 in the age of agentic AI, using RHACM and RHACS to address the operational and security challenges of distributed, cloud-native AI workloads at scale.
+That is the loop. Place the workload, ask before you change it, attest who it is, and keep the policy that proves the boundary held.

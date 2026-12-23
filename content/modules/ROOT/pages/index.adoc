@@ -5,18 +5,16 @@
 [[introduction]]
 == Why OpenShift 5? 
 
-OpenShift 5 is the latest version of OpenShift. It comes with some amazing new features that you will explore, but more importantly, it comes with the support, flexibility, and scalability that our customers have been asking for in this chaotic time.
+OpenShift 5 is the latest OpenShift, and it shows up at a chaotic time. The features are new. The thing customers keep asking for is the same platform to place a virtual machine, run a container, and still know who the workload is.
 
-In this hands-on lab, you'll tackle those real-world challenges head-on. You'll make managing your infrastructure easier by placing virtual machines, containers, and applications on the right clusters -- first on your own, or with Red Hat OpenShift Lightspeed if you'd prefer a more hands-off, automated approach.
+You will do that placement yourself, and you will also hand a piece of it to OpenShift Lightspeed when you want the hands-off version. Then you will use the agentic features to build a chart, fix a broken workload, and read an alert before you let anything change. After the applications are up, the lab turns to sovereignty and security. Red Hat Advanced Cluster Security (RHACS) is where you scan for vulnerabilities, look at runtime behavior, and put a guardrail on the workload. Red Hat Zero Trust Workload Identity Manager (ZTWIM) is where you attest the node and the application, with a keyless identity, before you trust them with systems and data.
 
-You'll also explore the new agentic features in OpenShift, using them to craft dashboards, fix broken workloads, and triage alerts while improving the security posture of your OpenShift 5 environment. With your applications up and running, the focus shifts to sovereignty and security on OCP 5. You'll use Red Hat Advanced Cluster Security (RHACS) to scan for vulnerabilities, visualize network and runtime behavior, and create guardrails that limit each workload's attack surface. Next, you'll implement multi-factor, keyless workload authentication with Red Hat Zero Trust Workload Identity Manager (ZTWIM), ensuring containers, virtual machines, and AI applications have the right access to systems and data.
-
-By the end of the lab, you'll have a practical blueprint for management and security on OCP 5 in the age of agentic AI -- using RHACM, RHACS, and ZTWIM to address the operational and security challenges of distributed, cloud-native AI workloads at scale.
+By the end you should be able to say, in order, where the workload runs, what Lightspeed found, and which policy is holding the line. RHACM, RHACS, and ZTWIM are the three tools you use to get there.
 
 [[prerequisites]]
 == Prerequisites
 
-Before beginning this lab, you should have:
+Before you start, you should already have:
 
 * Solid OpenShift administration experience
 * Familiarity with multi-cluster concepts
@@ -24,20 +22,20 @@ Before beginning this lab, you should have:
 [[lab-modules]]
 == Lab Modules
 
-This lab is organized into three core modules, plus an optional extra module with additional content, should you have the time:
+Three modules, then an optional extra if you still have time:
 
-* xref:module-01-virtualization.adoc[Module 1: Virtualization] - Create a virtual machine with OpenShift Lightspeed, the secure your new workload
-* xref:module-02-ai-adoption.adoc[Module 2: AI Adoption] - Agentic troubleshooting, the OpenShift MCP server, and the RHACS MCP server
-* xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty] - Node and workload attestation, TLS on the route, a verified behavior policy
-* xref:module-04-extra.adoc[Extra Work - Trusted Software Supply Chain] - Rebuild your applications quickly to combat AI-based attacks
-* xref:conclusion.adoc[Conclusion] - Summary, key takeaways, and next steps
+* xref:module-01-virtualization.adoc[Module 1: Virtualization] — Create a virtual machine with OpenShift Lightspeed, then look at the security of that guest
+* xref:module-02-ai-adoption.adoc[Module 2: AI Adoption] — Agentic troubleshooting, the OpenShift MCP server, and the RHACS MCP server
+* xref:module-03-security-and-sovereignty.adoc[Module 3: Security and Sovereignty] — Attest the node and the workload, put TLS on the route, and compare that identity on both clusters
+* xref:module-04-extra.adoc[Extra Work - Trusted Software Supply Chain] — Rebuild the frontend from a base image you control, and sign it
+* xref:conclusion.adoc[Conclusion] — What you did, and where to go next
 
 [[getting-started]]
 == Getting Started
 
-This lab has two OpenShift clusters pre-configured. One cluster called *local-cluster* and another cluster in AWS labelled *aws-us*. 
+Two clusters are already waiting. *local-cluster* is the one under your feet. *aws-us* is the one in AWS.
 
-The environment has also already been pre-configured for you with the following applications already deployed:
+A few applications are already deployed, so you can spend the time on the work instead of the install:
 
 * On the right there are three tabs:
 ** *Red Hat OpenShift Console*: this is where you will spend the majority of the time configuring the various environments and applications. OpenShift Lightspeed is the chat icon in this console with Red Hat Advanced Cluster Management for Kubernetes (RHACM) integrated into the OpenShift console.
@@ -46,12 +44,12 @@ The environment has also already been pre-configured for you with the following 
 
 === Prepare the lab environment
 
-The platform consoles and operators are already installed. This command checks that installation, installs any missing workstation tools, and deploys demo applications that are not already on the clusters.
+The consoles and operators are already installed. This command checks that work, installs any workstation tools that are missing, and deploys the demo applications that are not on the clusters yet.
 
 *Procedure*
 
 [start=1]
-. Run the following commands in the *Terminal* tab. Should take a minute or two to complete.
+. Run this in the *Terminal* tab. It usually takes a minute or two. The tip below is closer to the truth if the cluster is still settling.
 +
 [source,sh,role=execute]
 ----
@@ -63,12 +61,12 @@ bash setup.sh
 
 [TIP]
 ====
-You can sign into the other consoles while this command runs. It should take about 5 minutes to check on everything.
+Sign in to the other consoles while this runs. Checking everything can take about 5 minutes.
 ====
 
 === OpenShift Console Access (and RHACM Console Access)
 
-The Red Hat Advanced Cluster Management for Kubernetes (RHACM) Console is now integrated with OpenShift Console. To access it, select *Fleet Management* from the dropdown menu on the left once you log in.
+Red Hat Advanced Cluster Management lives inside the OpenShift console now. After you log in, open *Fleet Management* from the menu on the left.
 
 Switch to the *OpenShift Console* tab in the right panel. In case you want to open it in another window it is here: {openshift_cluster_console_url}[window=blank]
 
@@ -96,7 +94,7 @@ Administrator login credentials:
 
 === Bastion SSH
 
-The *Terminal* tab is already connected to the bastion. Use these details to open the same host from your own machine.
+The *Terminal* tab is already on the bastion. These are the same details if you want to open that host from your own machine.
 
 [source,sh,subs="attributes"]
 ----
@@ -115,4 +113,4 @@ The *Terminal* tab is already connected to the bastion. Use these details to ope
 [.text-center]
 image::https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExcWtnYWVvd3NmdHB6NXhkZjE1N3BzdGpyZG5vajIzeTY2NDE5a2J6NiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3og0ICZh82LEsNjHoc/giphy.gif[Celebration, width=400, link=self, window=blank]
 
-Proceed to Module 1 and move through the modules in order. Have fun!
+Start Module 1 and stay in order. The later modules assume you already saw the virtual machine and the broken pods. Have fun.

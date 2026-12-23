@@ -1,15 +1,15 @@
 [[extra]]
 = Trusted software supply chain
 
-This module is optional. Budget about 30 minutes. Patient-portal is already running. Pull a Red Hat Universal Base Image into your Quay registry, rebuild the frontend from that image, and sign the result with cosign and Red Hat Trusted Artifact Signer.
+This one is optional. Give it about 30 minutes if you have them. Patient-portal is already running. You are going to pull a Red Hat Universal Base Image into your own Quay registry, rebuild the frontend from that image, and sign what you pushed.
 
 [[trusted-supply-chain]]
 == Trusted software supply chain
 
-Patient-portal is the image this lab can rebuild. Pull a Universal Base Image into your Quay registry, build the frontend from that image, and sign the result with cosign and Trusted Artifact Signer.
+The frontend you have been attesting is still someone else's image. Here you rebuild it from a base image you put in Quay, then sign that result with cosign and Red Hat Trusted Artifact Signer. After this, the image on the registry is one you can point at.
 
 .Procedure
-. Log in to Quay and confirm cosign:
+. Log in to Quay, and make sure cosign is actually on this bastion:
 +
 [source,sh,subs="attributes",role="execute"]
 ----
@@ -18,7 +18,7 @@ cosign version
 podman login https://$QUAY_URL -u $QUAY_USER -p {quay_admin_password}
 ----
 +
-. Pull a Universal Base Image into your registry. The `--remove-signatures` flag is required because the registry layout changes on push:
+. Pull a Universal Base Image and push it into your registry. Keep `--remove-signatures` on the push. The registry layout changes on the way in, and the push fails without that flag:
 +
 [source,sh,subs="attributes",role="execute"]
 ----
@@ -28,7 +28,7 @@ podman tag registry.access.redhat.com/ubi8/python-312:1-1775513555 $QUAY_URL/$QU
 podman push --remove-signatures $QUAY_URL/$QUAY_USER/python-ubi-312:3.12-golden
 ----
 +
-. Rebuild the patient-portal frontend from that image. The Dockerfile bases both stages on `python:3.14-slim`. Replace that line. The second `sed` covers an older `python:3.12-slim` Dockerfile:
+. Rebuild the frontend from the image you just pushed. The Dockerfile still bases both stages on `python:3.14-slim`. Change that line. The second `sed` covers an older Dockerfile that says `python:3.12-slim`:
 +
 [source,sh,subs="attributes",role="execute"]
 ----
@@ -40,7 +40,7 @@ podman build -t $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0 .
 podman push $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
 ----
 +
-. Point cosign at the Trusted Artifact Signer services in this cluster:
+. Point cosign at the Trusted Artifact Signer services in this cluster. The commands hunt for the issuer, because the field name is not the same on every version:
 +
 [source,sh,subs="attributes",role="execute"]
 ----
@@ -65,7 +65,7 @@ cosign initialize
 echo "$OIDC_ISSUER_URL"
 ----
 +
-. Sign the image. When the terminal prints a browser link, open it and sign in as `jdoe@redhat.com` with password `secure`. Paste the verification code back into the terminal:
+. Sign the image. When the terminal prints a browser link, open it and sign in as `jdoe@redhat.com` with password `secure`. Paste the verification code back into the terminal. `cosign tree` is how you see that the signature stuck:
 +
 [source,sh,subs="attributes",role="execute"]
 ----
@@ -82,7 +82,7 @@ cosign tree $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
 
 [NOTE]
 ====
-If `~/demo-applications` or cosign is missing, run `bash setup.sh` again from your clone of this lab repository. That script clones the demo applications and installs cosign. The cosign signature is your attestation of the image you pushed.
+If `~/demo-applications` or cosign is missing, run `bash setup.sh` again from your clone of this lab. That script clones the demo applications and installs cosign. The signature `cosign tree` lists is your attestation of the image you pushed.
 ====
 
 Proceed to xref:conclusion.adoc[the conclusion].

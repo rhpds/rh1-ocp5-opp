@@ -23,10 +23,8 @@
 ** xref:module-03-security-and-sovereignty.adoc#node-attestation[Attest the Node]
 ** xref:module-03-security-and-sovereignty.adoc#workload-identity[Attest the Workload on That Node]
 ** xref:module-03-security-and-sovereignty.adoc#application-certificates[TLS on the Route, and Certificate Rotation]
-** xref:module-03-security-and-sovereignty.adoc#workload-security-policy[Workload Security Policy]
-** xref:module-03-security-and-sovereignty.adoc#use-policy-as-code-block-anomalous-runtime[Behavior]
-** xref:module-03-security-and-sovereignty.adoc#violations-reporting-audit-compliance[Violations]
-** xref:module-03-security-and-sovereignty.adoc#application-policy[Cluster Policy]
+** xref:module-03-security-and-sovereignty.adoc#workload-identity-policy[Workload Identity Policy]
+** xref:module-03-security-and-sovereignty.adoc#compare-clusters[Compare the Clusters]
 ** xref:module-03-security-and-sovereignty.adoc#policy-takeaway[Policy Takeaway]
 ** xref:module-03-security-and-sovereignty.adoc#summary[Summary]
 

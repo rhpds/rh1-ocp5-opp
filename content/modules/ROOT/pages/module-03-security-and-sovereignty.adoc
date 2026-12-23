@@ -2,15 +2,15 @@
 
 = Security and Sovereignty
 
-Sovereignty and security now sit with the workload. Data residency rules, supply-chain risk, and the need to prove who a workload is have moved that control onto the platform that runs the application. OpenShift is built for that. The same open platform runs on your hardware and in more than one cloud, so the workload can move and the controls stay with it. You can inspect the software, attach policy to the cluster, and verify identity and runtime behavior.
+Sovereignty and security used to be a review you did after the application was built. They sit with the workload now. You have to know where it runs, who it is, and what it is allowed to do. OpenShift is the place that check lives. The same platform runs on your hardware and in more than one cloud, so the workload can move and the rules move with it.
 
-Red Hat Zero Trust Workload Identity Manager (ZTWIM) attests each node, and attests the application that runs on that node. Sovereignty depends on knowing the work runs under your control. Security depends on verifying the platform and the application before you trust them. ZTWIM is that check.
+Red Hat Zero Trust Workload Identity Manager (ZTWIM) attests each node, and attests the application that runs on that node. That is the sovereignty piece: you can show the work is on infrastructure you operate. It is also the security piece: you verify the platform and the application before you trust them.
 
 
 [[application-already-placed]]
 == Let's look at the application
 
-OpenShift GitOps has already placed patient-portal on `local-cluster` and `aws-us`. Confirm both copies before you attest the nodes they run on.
+OpenShift GitOps already put patient-portal on `local-cluster` and on `aws-us`. Look at both copies before you start attesting the nodes they run on. You want to know the application is actually there.
 
 .Procedure
 . In *Fleet Management*, open *Applications* and find `skupper-patient-demo`. Both `local-cluster` and `aws-us` should show the application as healthy.
@@ -34,7 +34,7 @@ oc --context aws-us get deploy,svc,route -n patient-portal
 [[node-attestation]]
 == Attest the node
 
-Attesting the node is the first trust decision. Sovereignty depends on knowing the machine is one you operate, in a place you control. Security depends on the same check: a workload is only as trustworthy as the node underneath it. ZTWIM attests the node before it will attest the application that runs there.
+Start with the machine. If you cannot say which node this is, and that it is one you operate, you do not really know where the application is running. A workload is only as trustworthy as the node underneath it, so ZTWIM attests the node before it will attest anything on it.
 
 .Procedure
 . Confirm the node attestor is enabled and the agents are ready:
@@ -51,7 +51,7 @@ Ready=True All components are ready
 DaemonSetAvailable=True DaemonSet spire-agent is healthy with 3/3 pods ready
 ----
 +
-. List the agents SPIRE has attested, then show the selectors for one of them. One agent runs on each node, so each block is that node's attestation. The node name is a selector on the agent, `k8s_psat:agent_node_name`.
+. Now ask SPIRE who it has attested. You get agents, not a node list. One agent runs on each node, so each block is that node's attestation. The node name is hiding in a selector, `k8s_psat:agent_node_name`.
 [source,role="execute"]
 ----
 NS=zero-trust-workload-identity-manager
@@ -66,7 +66,7 @@ echo "$AGENT_ID"
 spire agent show -spiffeID "$AGENT_ID"
 ----
 +
-`agent list` prints one block per agent. The SPIFFE ID looks like `spiffe://<trust-domain>/spire/agent/k8s_psat/cluster/<node uid>`. `agent show` adds the selectors. `k8s_psat:agent_node_name` is the node. `k8s_psat:cluster:cluster` is the cluster.
+`agent list` gives you one block per agent. The SPIFFE ID looks like `spiffe://<trust-domain>/spire/agent/k8s_psat/cluster/<node uid>`. `agent show` is where the names show up. `k8s_psat:agent_node_name` is the node. `k8s_psat:cluster:cluster` is the cluster.
 
 [[workload-identity]]
 == Attest the workload on that node
@@ -127,9 +127,9 @@ oc exec -n zero-trust-workload-identity-manager "$SPIRE_POD" -c spire-server -- 
   -selector "k8s:pod-uid:${FRONTEND_UID}"
 ----
 +
-The SPIFFE ID ends in `/frontend`. The selector is `k8s:pod-uid` for that frontend pod. `Parent ID` is one of the agent SPIFFE IDs from the node list, and `X509-SVID TTL` is `3600`. 
+Look for an ID that ends in `/frontend`. The selector is `k8s:pod-uid` for that frontend pod, and `Parent ID` should be one of the agent IDs you just listed. `X509-SVID TTL` is `3600`, which is the one-hour certificate you will shorten later.
 +
-ZTWIM also keeps a fallback registration for every other pod. That fallback identity stops at the service account. The `/frontend` suffix is what this registration adds.
+Every other pod still gets a fallback identity. That one stops at the service account. The `/frontend` suffix is what this registration adds, and it is the difference you are about to see on the certificate.
 +
 . Fetch a certificate for the frontend identity, and fetch one for a pod that does not match the registration.
 +
@@ -218,7 +218,7 @@ oc --context local-cluster wait --for=condition=Ready pod/patient-portal-identit
 oc --context local-cluster wait --for=condition=Ready pod/patient-portal-unattested -n patient-portal --timeout=180s
 ----
 +
-. Read the certificate name on each pod:
+. Read the name on each certificate. One of these pods matched the registration. The other one did not.
 +
 [source,role="execute"]
 ----
@@ -235,7 +235,7 @@ oc --context local-cluster exec -n patient-portal patient-portal-unattested -c i
 +
 *What was different about the attested pod?*
 +
-`patient-portal-identity` is the attested frontend. Its URI ends in `/frontend`, and the certificate also lists `DNS:frontend-service.patient-portal.svc`. `patient-portal-unattested` did not match that registration. Its URI stops at `sa/default`, and it has no DNS name.
+`patient-portal-identity` is the attested frontend. Its URI ends in `/frontend`, and it also carries `DNS:frontend-service.patient-portal.svc`. `patient-portal-unattested` never matched that registration, so its URI stops at `sa/default` and it has no DNS name. Same namespace. Very different identity.
 +
 . Let's knock twice on the attested pod. The first knock brings the frontend certificate. The second brings nothing to the party.
 +
@@ -266,9 +266,9 @@ HOWEVER, the first knock then ends with `DONE`. The second ends with `certificat
 [[application-certificates]]
 == TLS on the route, and certificate rotation
 
-Rotating a certificate quickly matters more as algorithms change, including the move toward post-quantum cryptography. You still need to know which workload is presenting the new certificate.
+Certificates do not get to live forever anymore, especially as we head toward post-quantum cryptography. You want to rotate one quickly, and you still want to know which workload is holding the new one.
 
-The frontend publishes HTTP. Turn the route to HTTPS and redirect HTTP to it. Then let ZTWIM inject the workload certificate and rotate it. The `ttl` on `patient-portal-frontend` is that interval. ZTWIM replaces the certificate about halfway through the interval.
+The frontend is still speaking plain HTTP. First, put TLS on the route and send HTTP visitors over to HTTPS. Then hand the workload certificate to ZTWIM. The `ttl` on `patient-portal-frontend` is how long that certificate lives, and ZTWIM replaces it about halfway through.
 
 .Procedure
 . Show that the route does not terminate TLS yet:
@@ -278,8 +278,8 @@ The frontend publishes HTTP. Turn the route to HTTPS and redirect HTTP to it. Th
 oc --context local-cluster get route frontend-patient-route -n patient-portal -o jsonpath='termination={.spec.tls.termination}{"\n"}insecure={.spec.tls.insecureEdgeTerminationPolicy}{"\n"}'
 ----
 +
-`termination=` is empty until you patch the route.
-. Turn the route to HTTPS. The pod still serves HTTP on port 8080, so HTTP requests redirect:
+`termination=` comes back empty. The route is not doing TLS yet.
+. Turn the route to HTTPS. The pod is still speaking HTTP on port 8080, so tell the route to catch plain HTTP and send people to HTTPS:
 +
 [source,role="execute"]
 ----
@@ -291,8 +291,8 @@ curl -sI "http://${HOST}" | head -n 5
 curl -skI "https://${HOST}" | head -n 5
 ----
 +
-HTTP returns `302` and a `location` that starts with `https://`. HTTPS returns `200`.
-. Tell ZTWIM to rotate the frontend certificate every two minutes:
+The HTTP call should come back `302`, with a `location` that starts with `https://`. The HTTPS call should come back `200`. The router is terminating TLS. The workload certificate is the next part.
+. An hour is too long to sit and watch. Tell ZTWIM to rotate the frontend certificate every two minutes:
 +
 [source,role="execute"]
 ----
@@ -300,8 +300,8 @@ oc --context local-cluster patch clusterspiffeid patient-portal-frontend --type 
 oc --context local-cluster get clusterspiffeid patient-portal-frontend -o jsonpath='ttl={.spec.ttl}{"\n"}'
 ----
 +
-`ttl=2m`. The next certificate ZTWIM issues lasts about two minutes, and ZTWIM replaces it about one minute later.
-. Inject that certificate into a pod ZTWIM attests as the frontend. The SPIFFE CSI driver mounts the workload API. The agent container fetches the certificate and writes it for the second container to read:
+You want `ttl=2m`. The next certificate lasts about two minutes, and ZTWIM swaps it about a minute in. That is the rotation you are going to watch.
+. Now inject it. This pod is labeled `app=frontend`, so ZTWIM treats it as the frontend. The SPIFFE CSI driver mounts the workload API, the agent container asks for the certificate, and the second container is there so you can read it:
 +
 [source,role="execute"]
 ----
@@ -356,7 +356,7 @@ spec:
 EOF
 oc --context local-cluster wait --for=condition=Ready pod/patient-portal-rotate -n patient-portal --timeout=180s
 ----
-. Read the certificate ZTWIM just injected. Copy the serial:
+. Read the certificate ZTWIM just handed you. Copy the serial. You are going to compare it in a minute.
 +
 [source,role="execute"]
 ----
@@ -369,8 +369,8 @@ oc --context local-cluster exec -n patient-portal patient-portal-rotate -c ident
   openssl x509 -in /opt/spiffe-certs/svid.0.pem -noout -serial -dates
 ----
 +
-`notAfter` is about two minutes after `notBefore`.
-. Wait for ZTWIM to rotate it, then read the serial again:
+`notAfter` should be about two minutes after `notBefore`. If the fetch says no identity was issued, the `until` loop tries again. The registration needs a moment.
+. Give ZTWIM about a minute, then read the serial again. This is the rotation.
 +
 [source,role="execute"]
 ----
@@ -381,7 +381,7 @@ oc --context local-cluster exec -n patient-portal patient-portal-rotate -c ident
   openssl x509 -in /opt/spiffe-certs/svid.0.pem -noout -serial -dates
 ----
 +
-The serial is different, and `notBefore` is later than the first certificate. The identity is still the frontend. ZTWIM issued a replacement rather than extending the old certificate.
+The serial should be a different number, and `notBefore` should be later than the first certificate. The identity is still the frontend. ZTWIM issued a replacement. It did not just extend the old one.
 
 === Verify
 
@@ -392,262 +392,27 @@ The serial is different, and `notBefore` is later than the first certificate. Th
 * `patient-portal-frontend` has `ttl=2m`
 * The second ZTWIM certificate serial is different from the first
 
-[NOTE]
-====
-If `frontend-service` or `frontend-patient-route` is not on `local-cluster`, run the same commands with `--context aws-us`. The route uses the router certificate. The serial you compare is the certificate ZTWIM injected into `patient-portal-rotate`.
-====
+[[workload-identity-policy]]
+== Workload identity policy
 
+You attested the node, then the frontend on that node, and you put TLS on its route. Those checks were on `local-cluster`. The same application is also on `aws-us`. Red Hat Advanced Cluster Management (RHACM) is how you ask both clusters the same question: is ZTWIM on the node, and is the frontend identity in place?
 
-[[workload-security-policy]]
-== Workload security policy
+The policy stays in `inform`. It records the requirement and reports each cluster. It does not install ZTWIM for you.
 
-The frontend you just attested is the workload this policy describes. Two checks belong on it.
+Two things have to be true:
 
-* *Same workload.* The SPIFFE entry for this registration matches namespace `patient-portal`, service account `default`, and the label `app=frontend`. Its SPIFFE ID ends in `/frontend`.
-* *Behavior.* RHACS watches that namespace at runtime. If `apk` runs in a pod in `patient-portal`, RHACS kills the pod.
+* *Node attestation.* `SpireAgent` named `cluster` has `k8sPSATEnabled` set to `true` and `k8sEnabled` set to `true`. That agent runs on the node. Those two fields are what let ZTWIM attest the node, and then the workload on it.
+* *Workload identity.* `ClusterSPIFFEID` named `patient-portal-frontend` selects namespace `patient-portal` and label `app=frontend`. The identity template ends in `/frontend`. That is the registration you applied.
 
-Confirm the identity still matches the running frontend, then apply the behavior policy and prove it.
-
-=== Confirm this is the same workload
-
-.Procedure
-. Show the running frontend and the registration that admits it:
-+
-[source,role="execute"]
-----
-oc --context local-cluster get pod -n patient-portal -l app=frontend -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeName,APP:.metadata.labels.app
-oc --context local-cluster get clusterspiffeid patient-portal-frontend -o jsonpath='pod={.spec.podSelector.matchLabels}{"\n"}namespace={.spec.namespaceSelector.matchLabels}{"\n"}'
-----
-
-=== Verify
-
-* The deployment pods and `patient-portal-identity` are listed. Both have label `app=frontend`
-* `pod` includes `app:frontend` and `namespace` includes `patient-portal`
-* `patient-portal-unattested` is absent from this list. Its certificate URI stops at `sa/default`
-
-
-[[use-policy-as-code-block-anomalous-runtime]]
-=== Behavior
-
-Package managers such as apt, apk, yum, and dnf are useful on virtual machines, but they have no place in the patient-portal frontend. This RHACS policy matches namespace `patient-portal` and process name `apk`. When both match, RHACS kills the pod.
-
-Apply the policy, then confirm the object is present and the enforcement actions are set, before you trigger it.
-
-.Procedure
-. *Apply the following policy configuration via copy paste into the terminal*. It will create a security policy to enforce runtime protection against package manager execution. 
-+
-[source,bash,subs="+macros,+attributes",role=execute]
-----
-oc apply -f - <<EOF
----
-apiVersion: config.stackrox.io/v1alpha1
-kind: SecurityPolicy
-metadata:
-  name: alpine-linux-package-manager-execution-patient-portal-enforcement
-  namespace: stackrox
-spec:
-  policyName: Alpine Linux Package Manager Execution - Patient-Portal Enforcement
-  description: Alert when the Alpine Linux package manager (apk) is executed at runtime
-  rationale: Use of package managers at runtime indicates that new software may be being introduced into containers while they are running.
-  remediation: Run 'apk --purge del apk-tools' in the image build for production containers. Change applications to no longer use package managers at runtime, if applicable.
-  categories:
-    - Anomalous Activity
-    - Package Management
-  lifecycleStages:
-    - RUNTIME
-  eventSource: DEPLOYMENT_EVENT
-  severity: LOW_SEVERITY
-  enforcementActions:
-    - FAIL_KUBE_REQUEST_ENFORCEMENT
-    - KILL_POD_ENFORCEMENT
-  policySections:
-    - policyGroups:
-        - fieldName: Namespace
-          booleanOperator: OR
-          values:
-            - value: patient-portal
-        - fieldName: Process Name
-          booleanOperator: OR
-          values:
-            - value: apk
-            - value: apk-tools
-            - value: apk update
-            - value: apk add
-            - value: apk remove
-            - value: apk upgrade
-            - value: apk del
-            - value: apk cache
-            - value: apk clean
-            - value: apk info
-            - value: apk show
-            - value: apk version
-  mitreAttackVectors:
-    - tactic: TA0011
-      techniques:
-        - T1105
-  criteriaLocked: false
-  mitreVectorsLocked: false
-  isDefault: false
-EOF
-----
-
-=== Verify the policy is applied
-
-[source,role="execute"]
-----
-oc get securitypolicy alpine-linux-package-manager-execution-patient-portal-enforcement -n stackrox -o jsonpath='name={.spec.policyName}{"\n"}stages={.spec.lifecycleStages}{"\n"}enforcement={.spec.enforcementActions}{"\n"}'
-----
-
-* The SecurityPolicy exists in the `stackrox` namespace
-* `stages` includes `RUNTIME`
-* `enforcement` includes `KILL_POD_ENFORCEMENT`
-* The policy criteria include namespace `patient-portal` and process name `apk`
-
-If the object is missing, `apk update` will not kill the pod. Apply the policy again before you continue.
-
-Confirm that result, then trigger the behavior. `tmux` lets you watch the OpenShift events while the package manager runs.
-
-.Procedure
-. From the terminal, start tmux with two panes:
-+
-[source,sh,role=execute]
-----
-tmux new-session \; split-window -v \; attach
-----
-+
-. Next, run a watch on OpenShift events in the first shell pane:
-+
-[source,sh,role=execute]
-----
-oc get events -n patient-portal -w
-----
-+
-. Press *Ctrl+b, o* to switch to the next pane. (Ctrl+b THEN o)
-+
-[IMPORTANT]
-====
-`Ctrl+b` is the prefix key for tmux. `o` is the command to switch to the next pane.
-====
-
-. Exec into our *patient-frontend* application by getting the pod details and adding them to the following command.
-+
-[source,sh,role=execute]
-----
-POD=$(oc get pod -n patient-portal -l app=frontend,pod-template-hash -o jsonpath='{.items[0].metadata.name}')
-oc exec -n patient-portal $POD -i --tty -- /bin/sh
-----
-+
-.Sample output
-[source,bash]
-----
-[demo-user@bastion ~]$ POD=$(oc get pod -n patient-portal -l app=frontend,pod-template-hash -o jsonpath='{.items[0].metadata.name}')
-oc exec -n patient-portal $POD -i --tty -- /bin/sh
-/home/fritz $
-----
-+
-. Run the alpine package manager in this shell:
-+
-[source,sh,role=execute]
-----
-apk update
-----
-
-. Examine the output and expect to see that the package manager attempts to perform an update operation:
-+
-[source,texinfo,subs="attributes"]
-----
-/home/fritz $ apk update
-ERROR: Unable to lock database: Permission denied
-ERROR: Failed to open apk database: Permission denied
-/home/fritz $ command terminated with exit code 137
-[demo-user@bastion ~]$
-----
-
-. Examine the oc get events tmux pane (The pane on the bottom), and note that it shows that RHACS detected the package manager invocation and deleted the pod:
-+
-[source,texinfo,subs="attributes"]
-----
-^C^C[demo-user@bastion ~]$ oc get events -n patient-portal -w
-LAST SEEN   TYPE      REASON                 OBJECT                           MESSAGE
-50s         Normal    Killing                pod/frontend-8667d5c56b-f9fcj    Stopping container frontend
-50s         Normal    Scheduled              pod/frontend-8667d5c56b-s6dph    Successfully assigned patient-portal/frontend-8667d5c56b-s6dph to ip-10-0-61-109.us-east-2.compute.internal
-49s         Normal    AddedInterface         pod/frontend-8667d5c56b-s6dph    Add eth0 [10.131.0.167/23] from ovn-kubernetes
-49s         Normal    Pulling                pod/frontend-8667d5c56b-s6dph    Pulling image "quay-czscm.apps.cluster-czscm.czscm.sandbox478.opentlc.com/quayadmin/frontend:0.1"
-49s         Normal    Pulled                 pod/frontend-8667d5c56b-s6dph    Successfully pulled image "quay-czscm.apps.cluster-czscm.czscm.sandbox478.opentlc.com/quayadmin/frontend:0.1" in 46ms (46ms including waiting). Image size: 117738460 bytes.
-49s         Normal    Created                pod/frontend-8667d5c56b-s6dph    Created container frontend
-49s         Normal    Started                pod/frontend-8667d5c56b-s6dph    Started container frontend
-50s         Normal    SuccessfulCreate       replicaset/frontend-8667d5c56b   Created pod: frontend-8667d5c56b-s6dph
-50s         Warning   StackRox enforcement   deployment/frontend              A pod (frontend-8667d5c56b-f9fcj) violated StackRox policy "Alpine Linux Package Manager Execution - Patient-Portal Enforcement" and was killed
-----
-+
-NOTE: After a few seconds, you can see the pod is deleted and recreated. In your tmux shell pane, note that your shell session has terminated and that you are returned to the Bastion VM command line.
-
-. Exit the tmux session and return to the bastion host terminal:
-.. If you are still inside the container shell, type `exit` to exit the container.
-.. Press `Ctrl+C` to stop the `watch` command running in the tmux pane.
-.. Type `exit` or `Ctrl-D` to exit the tmux session and return to the bastion host terminal.
-
-The shell returned to the bastion because RHACS killed the pod. The violation record is the second check: the policy did not only exist, it fired.
-
-[[violations-reporting-audit-compliance]]
-=== Violations
-
-The violation record is the audit trail for the guardrail. It shows what ran, who ran it, and that RHACS stopped the pod.
-
-Open the Red Hat Advanced Cluster Security console: {acs_route}[window=blank]
-
-[cols="1,1"]
-|===
-| *RHACS Console Username:* | {acs_portal_username}
-| *RHACS Console Password:* | {acs_portal_password}
-|===
-
-.Procedure
-
-. Open the *Violations* page.
-. Filter by the policy violation *Policy*, *Name*, `r/alpine` OR by the most recent policy violations (sort by time). You will see a policy violation that has been enforced.
-+
-image::acs-violations-01.png[link=self, window=blank, width=100%, Violations Menu]
-+
-. Click on your *Alpine Linux Package Manager Execution - Patient-Portal Enforcement* to view the details.
-+
-image::acs-violations-02.png[link=self, window=blank, width=100%, Violations Menu]
-+
-[IMPORTANT]
-====
-If configured properly, each violation record should be pushed to a Security Information and Event Management (SIEM) application and is available to be retrieved via the API. The forensic data shown in the UI is recorded, including the timestamp, process user IDs, process arguments, process ancestors, and enforcement action.
-====
-
-=== Verify the behavior
-
-[source,role="execute"]
-----
-oc get events -n patient-portal | grep -i stackrox
-oc get pods -n patient-portal -l app=frontend
-----
-
-* An event names the patient-portal package-manager policy and says the pod was killed
-* A frontend pod is running again after the replacement
-* In the RHACS console, the violation *Alpine Linux Package Manager Execution - Patient-Portal Enforcement* is listed and its enforcement action is kill
-
-The behavior policy held.
-
-image::https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3ODhkZThkZXVxb2twdHloazAzc2VhNWJpeWowenRpeTJoczY3MTAyZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/RIjVnmAtOD4l4c2Ert/giphy.gif[Fun celebration, link=self, window=blank, width=400]
-
-Cluster policy is next. RHACM records the same application on both clusters, and you verify that policy the same way: the object is enforced, and the clusters are compliant.
-
-
-[[application-policy]]
-== Cluster policy
-
-The node is attested, the frontend on that node is attested, the route redirects plain HTTP to HTTPS, and the behavior policy has already fired. RHACM is the fleet view of that same application. This policy describes patient-portal on `local-cluster` and `aws-us`. It starts in `inform`. You switch it to `enforce` only after you can see the result, then you confirm the NetworkPolicy exists on both clusters.
+[[compare-clusters]]
+=== Compare the clusters
 
 .Procedure
 . From the Fleet Management console, click the *+* and select *Import YAML*.
 +
 image::02-rhacm-yaml.png[RHACM Import YAML interface,link=self,window=blank,width=100%]
 +
-. Paste this policy and click *Create*. It starts in `inform` so you can see the result before anything changes. The `policies` namespace is already bound to the `managed` cluster set, which contains `aws-us`. `local-cluster` is a member of the `default` set. The `global` binding makes both clusters eligible for the placement.
+. Paste this policy and click *Create*. It starts in `inform`, so nothing is created on either cluster. The `policies` namespace is already bound to the `managed` cluster set, which contains `aws-us`. `local-cluster` is a member of the `default` set. The `global` binding is what makes both clusters eligible.
 +
 [source,role="execute"]
 ----
@@ -662,12 +427,12 @@ spec:
 apiVersion: policy.open-cluster-management.io/v1
 kind: Policy
 metadata:
-  name: policy-patient-portal
+  name: policy-ztwim-identity
   namespace: policies
   annotations:
     policy.open-cluster-management.io/standards: NIST-800-53
-    policy.open-cluster-management.io/categories: Application Guardrails
-    policy.open-cluster-management.io/controls: Patient Portal
+    policy.open-cluster-management.io/categories: Workload Identity
+    policy.open-cluster-management.io/controls: Node Attestation
 spec:
   remediationAction: inform
   disabled: false
@@ -676,50 +441,51 @@ spec:
         apiVersion: policy.open-cluster-management.io/v1
         kind: ConfigurationPolicy
         metadata:
-          name: patient-portal-namespace
+          name: ztwim-node-attestor
         spec:
           remediationAction: inform
           severity: high
           object-templates:
             - complianceType: musthave
               objectDefinition:
-                apiVersion: v1
-                kind: Namespace
+                apiVersion: operator.openshift.io/v1alpha1
+                kind: SpireAgent
                 metadata:
-                  name: patient-portal
-                  labels:
-                    app: patient-portal
+                  name: cluster
+                  namespace: zero-trust-workload-identity-manager
+                spec:
+                  nodeAttestor:
+                    k8sPSATEnabled: "true"
+                  workloadAttestors:
+                    k8sEnabled: "true"
     - objectDefinition:
         apiVersion: policy.open-cluster-management.io/v1
         kind: ConfigurationPolicy
         metadata:
-          name: patient-portal-frontend-ingress
+          name: patient-portal-workload-identity
         spec:
           remediationAction: inform
-          severity: medium
+          severity: high
           object-templates:
             - complianceType: musthave
               objectDefinition:
-                apiVersion: networking.k8s.io/v1
-                kind: NetworkPolicy
+                apiVersion: spire.spiffe.io/v1alpha1
+                kind: ClusterSPIFFEID
                 metadata:
                   name: patient-portal-frontend
-                  namespace: patient-portal
                 spec:
                   podSelector:
                     matchLabels:
                       app: frontend
-                  policyTypes:
-                    - Ingress
-                  ingress:
-                    - ports:
-                        - protocol: TCP
-                          port: 8080
+                  namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: patient-portal
+                  spiffeIDTemplate: 'spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}/frontend'
 ---
 apiVersion: cluster.open-cluster-management.io/v1beta1
 kind: Placement
 metadata:
-  name: placement-policy-patient-portal
+  name: placement-policy-ztwim-identity
   namespace: policies
 spec:
   clusterSets:
@@ -738,64 +504,66 @@ spec:
 apiVersion: policy.open-cluster-management.io/v1
 kind: PlacementBinding
 metadata:
-  name: binding-policy-patient-portal
+  name: binding-policy-ztwim-identity
   namespace: policies
 placementRef:
-  name: placement-policy-patient-portal
+  name: placement-policy-ztwim-identity
   kind: Placement
   apiGroup: cluster.open-cluster-management.io
 subjects:
-  - name: policy-patient-portal
+  - name: policy-ztwim-identity
     kind: Policy
     apiGroup: policy.open-cluster-management.io
 ----
 +
-. Open *Governance* -> *Policies*. Filter to the `policies` namespace and open `policy-patient-portal`.
-. Read the status for `local-cluster` and `aws-us`. `inform` reports drift and does not create the NetworkPolicy.
-. Select the policy, then *Actions* -> *Remediation* -> *Enforce*.
-+
-image::02-rhacm-yaml-4.png[Policy remediation set to enforce,link=self,window=blank,width=100%]
+. Open *Governance* -> *Policies*. Filter to the `policies` namespace and open `policy-ztwim-identity`.
+. Read the status for `local-cluster` and `aws-us`. `inform` reports the difference and does not create a `SpireAgent` on the cluster that does not have one.
+
+`local-cluster` is where you turned the node attestor on and registered the frontend. That cluster meets the policy. `aws-us` is running patient-portal, and it does not have this `SpireAgent` or this `ClusterSPIFFEID`. That cluster does not meet the policy.
+
+Leave the remediation action on `inform`. `enforce` would try to create those objects on `aws-us`. That cluster does not run the ZTWIM operator, so those objects would not put an agent on its nodes.
 
 === Verify
 
 [source,role="execute"]
 ----
-oc --context local-cluster get policy policy-patient-portal -n policies -o jsonpath='{.spec.remediationAction}{"\n"}{range .status.status[*]}{.clustername}{" "}{.compliant}{"\n"}{end}'
-oc --context local-cluster get networkpolicy patient-portal-frontend -n patient-portal
-oc --context aws-us get networkpolicy patient-portal-frontend -n patient-portal
-oc --context local-cluster get deploy frontend -n patient-portal
-oc --context aws-us get deploy frontend -n patient-portal
+oc --context local-cluster get policy policy-ztwim-identity -n policies -o jsonpath='{.spec.remediationAction}{"\n"}{range .status.status[*]}{.clustername}{" "}{.compliant}{"\n"}{end}'
+oc --context local-cluster get spireagent cluster -n zero-trust-workload-identity-manager -o jsonpath='k8sPSATEnabled={.spec.nodeAttestor.k8sPSATEnabled}{"\n"}k8sEnabled={.spec.workloadAttestors.k8sEnabled}{"\n"}'
+oc --context local-cluster get clusterspiffeid patient-portal-frontend -o jsonpath='{.spec.spiffeIDTemplate}{"\n"}'
+oc --context aws-us get spireagent cluster -n zero-trust-workload-identity-manager --ignore-not-found
+oc --context aws-us get clusterspiffeid patient-portal-frontend --ignore-not-found
 ----
 
-* `remediationAction` is `enforce`
-* `local-cluster` and `aws-us` are both listed and `Compliant`
-* `patient-portal-frontend` exists in the `patient-portal` namespace on both clusters
-* The frontend deployment is still running on both clusters
+* `remediationAction` is `inform`
+* `local-cluster` is `Compliant`
+* `aws-us` is `NonCompliant`
+* On `local-cluster`, `k8sPSATEnabled` and `k8sEnabled` are `true`, and the frontend identity template ends in `/frontend`
+* The two `aws-us` commands print nothing. The node attestor and the workload identity are not on that cluster
 
-The policy object lives on the hub. `Compliant` means RHACM created the NetworkPolicy on each cluster the placement selected. If a cluster is still `NonCompliant`, wait a few seconds and run the command again.
+The policy object lives on the hub. `Compliant` means that cluster already has the node attestor and the frontend identity. `NonCompliant` means `aws-us` is running the application without them. If a cluster has no status yet, wait a few seconds and ask again.
 
 [[policy-takeaway]]
 == Policy takeaway
 
-Sovereignty is confidence that each workload stays inside the boundary you set.
+Sovereignty, in this lab, is being able to say each workload stayed inside the boundary you set.
 
-On OpenShift 5 that boundary is policy. You codify it, target it at the clusters that should carry it, and let RHACM watch for drift.
+On the fleet that boundary is an RHACM policy. You write down what ZTWIM has to be doing, aim it at both clusters, and read which one meets it.
 
-* **Codify sovereignty policies** -- express the requirement as a policy resource, versioned and reviewed alongside the application.
-* **Govern at scale** -- target that policy with a placement so both clusters are held to the same guardrail.
-* **Monitor autonomously** -- `inform` shows drift. `enforce` closes it. You confirm the result instead of assuming the console turned green.
-* **Automated compliance** -- define and enforce the policy as code, then read back `Compliant` on every cluster the placement selected.
+* **Write the rule.** The node attestor is on, and the frontend identity ends in `/frontend`.
+* **Aim it at both clusters.** One placement holds `local-cluster` and `aws-us` to that same guardrail.
+* **Read the difference.** `inform` shows `local-cluster` is attesting the node and the frontend. `aws-us` is running the application without that identity.
+* **Leave it on inform.** The report is the point. `aws-us` does not run the ZTWIM operator, so this policy does not try to create an agent there.
 
 [[summary]]
 == Summary
 
-You started at the node and climbed to the fleet.
+You started at one node and ended at the fleet.
 
 * The node proved itself. SPIRE listed an agent identity containing `k8s_psat`.
 * The patient-portal frontend received a workload identity ending in `/frontend`. The pod labeled `app=unattested` received the fallback identity, which stops at the service account.
 * `frontend-patient-route` redirects HTTP to HTTPS. ZTWIM rotated the frontend certificate, and the second serial differed from the first.
-* The RHACS behavior policy existed, with runtime enforcement, before `apk update` ran. RHACS killed the pod, and a replacement came back.
-* `policy-patient-portal` is `enforce`. `local-cluster` and `aws-us` are `Compliant`, and `patient-portal-frontend` exists on both.
+* `policy-ztwim-identity` is `inform`. `local-cluster` is `Compliant`: the node attestor is on, and the frontend identity ends in `/frontend`.
+* `aws-us` is `NonCompliant`. Patient-portal is running there without that `SpireAgent` and without that `ClusterSPIFFEID`.
 
 [.text-center]
 image::https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3ODhkZThkZXVxb2twdHloazAzc2VhNWJpeWowenRpeTJoczY3MTAyZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/RIjVnmAtOD4l4c2Ert/giphy.gif[Celebration, width=400, link=self, window=blank]
