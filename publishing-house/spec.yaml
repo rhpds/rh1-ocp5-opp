@@ -25,7 +25,7 @@ spec:
     - "Deploy a Hosted Control Plane (HCP) cluster in an EMEA region using Red Hat Advanced Cluster Management and verify it is registered in the fleet inventory"
     - "Use OpenShift Lightspeed for agentic troubleshooting, and call the OpenShift MCP server and the RHACS MCP server through Lightspeed"
     - "Attest patient-portal nodes and the frontend with Zero Trust Workload Identity Manager, enforce TLS on the frontend route and rotate its service certificate, and apply an RHACM policy on local-cluster and aws-us"
-    - "Compare that RHACM policy on local-cluster and aws-us, and read which cluster is attesting the node and the frontend"
+    - "Compare that RHACM policy on local-cluster and aws-us, and read which cluster has the ZTWIM node attestor"
     - "Build a container image from a Red Hat UBI golden base image and push it to a private Red Hat Quay registry"
     - "Sign container images using cosign backed by Red Hat Trusted Artifact Signer (Fulcio CA, Rekor transparency log, TUF) with OIDC identity verification, deploy that image, and confirm RHACS verifies the signature"
   modules:
@@ -104,14 +104,14 @@ approval_checklist:
     prerequisites_verifiable: false
     assessment_strategy: ""
     catalog_gap: ""
-    design_overview: "This advanced lab covers sovereign cloud architecture using the full Red Hat OpenShift Platform Plus suite across a three-cluster fleet (hub, EMEA HCP, and US managed cluster). Content is organized into three modules: Virtualization, AI Adoption, and Security and Sovereignty. In Security and Sovereignty, students attest the node and the workload, enforce TLS on the route, and compare an RHACM identity policy across the fleet. They rebuild the frontend from a base image they own, sign it, deploy it, and check that signature in RHACS. They use OpenShift Lightspeed for agentic troubleshooting, the OpenShift MCP server, and the RHACS MCP server."
+    design_overview: "This advanced lab covers sovereign cloud architecture using the full Red Hat OpenShift Platform Plus suite across a three-cluster fleet (hub, EMEA HCP, and US managed cluster). Content is organized into three modules: Virtualization, AI Adoption, and Security and Sovereignty. In Security and Sovereignty, students attest the node and the workload, enforce TLS on the route, and compare an RHACM policy that the ZTWIM node attestor is on. They rebuild the frontend from a base image they own, sign it, deploy it, and check that signature in RHACS. They use OpenShift Lightspeed for agentic troubleshooting, the OpenShift MCP server, and the RHACS MCP server."
     module_summaries:
       - title: "Virtualization"
         overview: "Students create a RHEL virtual machine named rhel9-lab-vm with the vm_create tool. If Lightspeed does not leave the machine running, students create the same machine from the rhel9-server-small template. They apply rhel10-lab-vm, confirm the hub cluster is compliant through the Compliance Operator and RHACS, and review virtual machine vulnerabilities in the RHACS console."
       - title: "AI Adoption"
         overview: "Students use OpenShift Lightspeed for troubleshooting exercises on fixtures setup.sh deploys, including a payments alert and a Perses chart, then four OpenShift MCP exercises and four RHACS MCP exercises. Execution of agentic runs stays manual."
       - title: "Security and Sovereignty"
-        overview: "The patient-portal application is already deployed on local-cluster and aws-us. Students attest the nodes with ZTWIM, attest the frontend on those nodes, enforce TLS on the frontend route and rotate the service certificate, then apply an RHACM policy to both clusters and compare the result. They rebuild the frontend from a Universal Base Image in their Quay, sign it with cosign and Red Hat Trusted Artifact Signer, deploy that image on local-cluster, and confirm RHACS verifies the signature."
+        overview: "The patient-portal application is already deployed on local-cluster and aws-us. Students attest the nodes with ZTWIM, attest the frontend on those nodes, enforce TLS on the frontend route and rotate the service certificate, then apply an RHACM policy to both clusters and compare the result. They pull a Red Hat Hardened Image into their Quay, rebuild the frontend from it, sign it with cosign and Red Hat Trusted Artifact Signer, deploy that image on local-cluster, and confirm RHACS verifies the signature."
     rcars_overlap_pct: 83
     rcars_top_matches:
       - title: "Hands-on lab with Red Hat OpenShift Platform Plus (2025)"

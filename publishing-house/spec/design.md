@@ -42,7 +42,7 @@ Red Hat products:
 - Red Hat OpenShift Lightspeed
 - Red Hat Trusted Artifact Signer (RHTAS)
 - Red Hat Zero Trust Workload Identity Manager (ZTWIM)
-- Red Hat Universal Base Image (UBI)
+- Red Hat Hardened Images (`hi/python`)
 - Compliance Operator
 - Red Hat build of Keycloak
 
@@ -55,7 +55,7 @@ Open source and community:
 
 ## Module Map
 
-The same exercises are grouped into three modules. Virtualization creates a RHEL virtual machine with OpenShift Lightspeed or from a template, applies the RHEL 10 guest, and checks that virtual machine with the Compliance Operator and RHACS. AI Adoption uses Lightspeed on the fixtures from setup.sh, then calls the OpenShift MCP server and the RHACS MCP server. Security and Sovereignty starts from patient-portal already running on the two clusters, then attests the node and the frontend, enforces TLS on the route, and compares an RHACM identity policy across the fleet. In the same module, students rebuild the frontend from a base image they own, sign it, deploy it on local-cluster, and check that signature in RHACS.
+The same exercises are grouped into three modules. Virtualization creates a RHEL virtual machine with OpenShift Lightspeed or from a template, applies the RHEL 10 guest, and checks that virtual machine with the Compliance Operator and RHACS. AI Adoption uses Lightspeed on the fixtures from setup.sh, then calls the OpenShift MCP server and the RHACS MCP server. Security and Sovereignty starts from patient-portal already running on the two clusters, then attests the node and the frontend, enforces TLS on the route, and compares an RHACM policy that the ZTWIM node attestor is on. In the same module, students rebuild the frontend from a base image they own, sign it, deploy it on local-cluster, and check that signature in RHACS.
 
 | Module | Title | Duration |
 |--------|-------|----------|
@@ -72,7 +72,7 @@ Advanced
 
 ## Environment
 
-**Learner view:** The lab starts with two pre-provisioned OpenShift clusters: a hub cluster (local-cluster) running RHACM, RHACS, Red Hat Quay, OpenShift Lightspeed, Red Hat Trusted Artifact Signer, and Zero Trust Workload Identity Manager, and a managed cluster (aws-us) registered in the RHACM fleet. The bastion terminal already has podman and cosign. A background setup script (setup.sh) runs at lab start to prepare application manifests and credentials. Participants receive console access credentials for OpenShift, RHACS, Quay, and a terminal. During Module 1 (Virtualization), participants create `rhel9-lab-vm` and apply `rhel10-lab-vm` on the hub. The `rhel-webserver` project is already on the hub. Participants create an additional RHEL VM (rhel9-lab-vm) with OpenShift Lightspeed, or from the RHEL 9 template if Lightspeed does not leave it running, then check host compliance and guest vulnerabilities in RHACS. Module 2 (AI Adoption) uses OpenShift Lightspeed against fixtures from setup.sh: a service-mesh timeout, an inventory image-pull failure, a catalog pod that stays unready, and a user-import pod that stays pending. Students then call the OpenShift MCP server and the RHACS MCP server through Lightspeed. It does not wait on the EMEA cluster. Module 3 (Security and Sovereignty) starts from patient-portal already running on local-cluster and aws-us. Participants attest the nodes and the frontend with Zero Trust Workload Identity Manager, enforce TLS on the frontend route and rotate the service certificate, then apply an RHACM policy and compare the two clusters. They rebuild the frontend from a Universal Base Image in Quay, sign it with Trusted Artifact Signer, deploy that image on local-cluster, and confirm RHACS verifies the signature.
+**Learner view:** The lab starts with two pre-provisioned OpenShift clusters: a hub cluster (local-cluster) running RHACM, RHACS, Red Hat Quay, OpenShift Lightspeed, Red Hat Trusted Artifact Signer, and Zero Trust Workload Identity Manager, and a managed cluster (aws-us) registered in the RHACM fleet. The bastion terminal already has podman and cosign. A background setup script (setup.sh) runs at lab start to prepare application manifests and credentials. Participants receive console access credentials for OpenShift, RHACS, Quay, and a terminal. During Module 1 (Virtualization), participants create `rhel9-lab-vm` and apply `rhel10-lab-vm` on the hub. The `rhel-webserver` project is already on the hub. Participants create an additional RHEL VM (rhel9-lab-vm) with OpenShift Lightspeed, or from the RHEL 9 template if Lightspeed does not leave it running, then check host compliance and guest vulnerabilities in RHACS. Module 2 (AI Adoption) uses OpenShift Lightspeed against fixtures from setup.sh: a service-mesh timeout, an inventory image-pull failure, a catalog pod that stays unready, and a user-import pod that stays pending. Students then call the OpenShift MCP server and the RHACS MCP server through Lightspeed. It does not wait on the EMEA cluster. Module 3 (Security and Sovereignty) starts from patient-portal already running on local-cluster and aws-us. Participants attest the nodes and the frontend with Zero Trust Workload Identity Manager, enforce TLS on the frontend route and rotate the service certificate, then apply an RHACM policy and compare the two clusters. They pull a Red Hat Hardened Image into Quay, rebuild the frontend from it, sign it with Trusted Artifact Signer, deploy that image on local-cluster, and confirm RHACS verifies the signature.
 
 **Automation needed:** Yes — the `opp-config` Argo CD application installs Red Hat Trusted Artifact Signer (Fulcio, Rekor, and TUF) and Zero Trust Workload Identity Manager. Provisioning installs podman and cosign on the bastion. A setup script still prepares the demo application manifests. Background automation also pre-deploys RHACM, RHACS, Quay, and OpenShift Virtualization on the hub cluster before the lab session begins.
 
@@ -85,6 +85,6 @@ Advanced
 - **Sizing:** TBD — confirmed by infra reviewer (hub must support full OPP operator stack; worker sizing and count TBD)
 - **Automation approach:** Both — Ansible (setup/provisioning) and GitOps/Helm (ArgoCD workload deployment)
 - **AI/MaaS:** OpenShift Lightspeed in the console. No model serving and no GPU.
-- **External services:** github.com (setup scripts and demo app manifests), registry.access.redhat.com (UBI base image pull while rebuilding the frontend)
+- **External services:** github.com (setup scripts and demo app manifests), registry.access.redhat.com (Red Hat Hardened Image pull while rebuilding the frontend)
 - **AAP version:** N/A (AAP not in products)
 - **Non-GA products:** None (all products are GA)

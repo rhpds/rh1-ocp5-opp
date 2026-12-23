@@ -27,9 +27,9 @@ Here is what you actually did:
 * Confirmed patient-portal was already running on `local-cluster` and `aws-us`
 * Attested the nodes, then the frontend on those nodes, with Zero Trust Workload Identity Manager
 * Turned the frontend route to HTTPS and watched ZTWIM rotate the frontend certificate
-* Applied an RHACM policy that requires the ZTWIM node attestor and the frontend identity, and read `Compliant` on `local-cluster`
-* Read `NonCompliant` on `aws-us`, where patient-portal is running without that agent and without that identity
-* Rebuilt the frontend from a Universal Base Image in your Quay registry, signed it with Trusted Artifact Signer, and deployed that image on `local-cluster`
+* Applied an RHACM policy that requires the ZTWIM node attestor, and read `Compliant` on `local-cluster`
+* Read `NonCompliant` on `aws-us`, where patient-portal is running without that agent
+* Rebuilt the frontend from a Red Hat Hardened Image in your Quay registry, signed it with Trusted Artifact Signer, and deployed that image on `local-cluster`
 * Read the signature back in RHACS, verified by the `trusted-artifact-signer` integration
 
 [[key-takeaways]]
@@ -37,7 +37,7 @@ Here is what you actually did:
 
 * *Place the workload yourself.* RHACM puts virtual machines and applications on the clusters you choose. Lightspeed is there when you want that work done for you.
 * *Ask, then decide.* Agentic troubleshooting can name the cause. A person still approves the change before it runs. You left execution unapproved on purpose.
-* *A guardrail has to fire.* The RHACM policy requires the node attestor and the frontend identity. `local-cluster` meets it. `aws-us` is running the application without them.
+* *A guardrail has to fire.* The RHACM policy requires the node attestor. `local-cluster` meets it. `aws-us` is running the application without that agent.
 * *Identity comes before trust.* ZTWIM attests the node, then the application on that node. The certificate that ends in `/frontend` is the one you chose to trust.
 * *Sign the image you run.* The frontend on `local-cluster` is the build from your Quay. RHACS verifies the Trusted Artifact Signer signature on that image.
 

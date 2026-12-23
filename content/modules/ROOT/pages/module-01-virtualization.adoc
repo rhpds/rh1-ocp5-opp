@@ -130,7 +130,6 @@ virtualmachine.kubevirt.io/rhel10-lab-vm created
 ----
 cat ~/rh1-ocp5-opp/setup/rhel10-lab-vm.yaml
 ----
-+
 
 There is a lot more an administrator can set in here, from `architecture: amd64` to affinity, a node selector, and tolerations. This lab keeps the manifest small on purpose.
 

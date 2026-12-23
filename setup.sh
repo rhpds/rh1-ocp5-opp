@@ -8,6 +8,8 @@
 # Installed or deployed when missing:
 #   podman and cosign on this bastion
 #   QUAY_USER and QUAY_URL in ~/.bashrc
+#   Quay login for podman and cosign, when QUAY_PASSWORD is set
+#   Trusted Artifact Signer settings for cosign in ~/.bashrc
 #   insecure demo applications on both clusters
 #   patient-portal on both clusters, and the Fleet Management application
 #   that places it (skupper-patient-demo)
@@ -220,7 +222,130 @@ configure_quay() {
 export QUAY_USER=${QUAY_USER_VALUE}
 export QUAY_URL="${host}"
 EOF
+  export QUAY_USER="${QUAY_USER_VALUE}"
+  export QUAY_URL="${host}"
   log "Wrote QUAY_USER and QUAY_URL to ${bashrc}. Run: source ~/.bashrc"
+}
+
+configure_supply_chain() {
+  local ctx="local-cluster" bashrc issuer fulcio rekor tuf token login_payload old_umask
+  context_exists "$ctx" || return 0
+  bashrc="${HOME}/.bashrc"
+
+  if [[ -z "${QUAY_URL:-}" || -z "${QUAY_USER:-}" ]]; then
+    fail "QUAY_URL is not set, so cosign was not pointed at Trusted Artifact Signer"
+    return 0
+  fi
+  if [[ -z "${QUAY_PASSWORD:-}" ]]; then
+    fail "QUAY_PASSWORD is not set, so Quay login and cosign were not configured"
+    return 0
+  fi
+  if [[ "$CHECK_ONLY" -eq 1 ]]; then
+    return 0
+  fi
+
+  issuer="$(oc_ctx "$ctx" get fulcio securesign -n trusted-artifact-signer -o jsonpath='{.spec.config.oidcIssuers[0].issuer}' 2>/dev/null || true)"
+  if [[ -z "$issuer" ]]; then
+    issuer="$(oc_ctx "$ctx" get fulcio securesign -n trusted-artifact-signer -o jsonpath='{.spec.config.OIDCIssuers[0].Issuer}' 2>/dev/null || true)"
+  fi
+  if [[ -z "$issuer" ]]; then
+    local kk_host
+    kk_host="$(oc_ctx "$ctx" get route keycloak -n keycloak -o jsonpath='{.spec.host}' 2>/dev/null || true)"
+    if [[ -n "$kk_host" ]]; then
+      issuer="https://${kk_host}/realms/keycloak"
+    fi
+  fi
+  fulcio="$(oc_ctx "$ctx" get fulcio securesign -n trusted-artifact-signer -o jsonpath='{.status.url}' 2>/dev/null || true)"
+  rekor="$(oc_ctx "$ctx" get rekor securesign -n trusted-artifact-signer -o jsonpath='{.status.url}' 2>/dev/null || true)"
+  tuf="$(oc_ctx "$ctx" get tuf securesign -n trusted-artifact-signer -o jsonpath='{.status.url}' 2>/dev/null || true)"
+  if [[ -z "$issuer" || -z "$fulcio" || -z "$rekor" || -z "$tuf" ]]; then
+    fail "Trusted Artifact Signer URLs are incomplete, so cosign was not configured"
+    return 0
+  fi
+
+  touch "$bashrc"
+  sed -i '/^# rh1-ocp5-opp supply chain$/,/^# rh1-ocp5-opp supply chain end$/d' "$bashrc"
+  {
+    echo
+    echo "# rh1-ocp5-opp supply chain"
+    printf 'export TUF_URL=%q\n' "$tuf"
+    printf 'export OIDC_ISSUER_URL=%q\n' "$issuer"
+    printf 'export COSIGN_FULCIO_URL=%q\n' "$fulcio"
+    printf 'export COSIGN_REKOR_URL=%q\n' "$rekor"
+    printf 'export COSIGN_MIRROR=%q\n' "$tuf"
+    printf 'export COSIGN_ROOT=%q\n' "${tuf}/root.json"
+    printf 'export COSIGN_OIDC_CLIENT_ID=%q\n' "trusted-artifact-signer"
+    printf 'export COSIGN_OIDC_ISSUER=%q\n' "$issuer"
+    printf 'export COSIGN_CERTIFICATE_OIDC_ISSUER=%q\n' "$issuer"
+    printf 'export COSIGN_YES=%q\n' "true"
+    printf 'export RHTAS_ROOT_PEM=%q\n' "${HOME}/rhtas/fulcio-root.pem"
+    echo "# rh1-ocp5-opp supply chain end"
+  } >>"$bashrc"
+  log "Wrote Trusted Artifact Signer settings to ${bashrc}"
+
+  if ! printf '%s' "$QUAY_PASSWORD" | podman login "https://${QUAY_URL}" -u "$QUAY_USER" --password-stdin >/dev/null; then
+    fail "podman login to Quay failed"
+  else
+    log "podman is logged in to Quay"
+  fi
+  if ! printf '%s' "$QUAY_PASSWORD" | cosign login "$QUAY_URL" -u "$QUAY_USER" --password-stdin >/dev/null; then
+    fail "cosign login to Quay failed"
+  else
+    log "cosign is logged in to Quay"
+  fi
+
+  if ! env \
+    TUF_URL="$tuf" \
+    OIDC_ISSUER_URL="$issuer" \
+    COSIGN_FULCIO_URL="$fulcio" \
+    COSIGN_REKOR_URL="$rekor" \
+    COSIGN_MIRROR="$tuf" \
+    COSIGN_ROOT="${tuf}/root.json" \
+    COSIGN_OIDC_CLIENT_ID="trusted-artifact-signer" \
+    COSIGN_OIDC_ISSUER="$issuer" \
+    COSIGN_CERTIFICATE_OIDC_ISSUER="$issuer" \
+    COSIGN_YES="true" \
+    cosign initialize >/dev/null; then
+    fail "cosign initialize failed"
+  else
+    log "cosign is initialized for Trusted Artifact Signer"
+  fi
+
+  install -d -m 755 "${HOME}/rhtas"
+  if ! curl -fsSL "${fulcio}/api/v1/rootCertificate" -o "${HOME}/rhtas/fulcio-root.pem"; then
+    fail "Could not download the Fulcio root certificate"
+  else
+    log "Saved the Fulcio root certificate to ${HOME}/rhtas/fulcio-root.pem"
+  fi
+
+  login_payload="$(QUAY_USER="$QUAY_USER" QUAY_PASSWORD="$QUAY_PASSWORD" python3 -c 'import json,os; print(json.dumps({"username":os.environ["QUAY_USER"],"password":os.environ["QUAY_PASSWORD"]}))')"
+  token="$(curl -sk -X POST "https://${QUAY_URL}/api/v1/user/login" -H 'Content-Type: application/json' -d "$login_payload" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')"
+  if [[ -z "$token" ]]; then
+    fail "Quay API login failed, so the repository cannot be made public later"
+  else
+    install -d -m 700 "${HOME}/.config/quay"
+    old_umask="$(umask)"
+    umask 077
+    printf '%s' "$token" > "${HOME}/.config/quay/token"
+    umask "$old_umask"
+    log "Saved a Quay API token to ${HOME}/.config/quay/token"
+  fi
+
+  if oc_ctx "$ctx" get ns patient-portal >/dev/null 2>&1; then
+    if oc_ctx "$ctx" create secret docker-registry patient-portal-quay -n patient-portal \
+      --docker-server="$QUAY_URL" \
+      --docker-username="$QUAY_USER" \
+      --docker-password="$QUAY_PASSWORD" \
+      --dry-run=client -o yaml | oc_ctx "$ctx" apply -f - >/dev/null; then
+      oc_ctx "$ctx" patch serviceaccount default -n patient-portal --type=merge \
+        -p '{"imagePullSecrets":[{"name":"patient-portal-quay"}]}' >/dev/null
+      log "patient-portal can pull from Quay"
+    else
+      fail "Could not create the patient-portal Quay pull secret"
+    fi
+  else
+    fail "Namespace patient-portal is missing, so the Quay pull secret was not created"
+  fi
 }
 
 clone_demo_apps() {
@@ -450,6 +575,7 @@ main() {
   clone_demo_apps
   deploy_insecure_apps
   deploy_patient_portal
+  configure_supply_chain
   place_patient_portal
   install_perses
   deploy_module2_fixtures

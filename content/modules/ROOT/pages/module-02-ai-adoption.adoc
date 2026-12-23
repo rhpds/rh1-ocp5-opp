@@ -59,12 +59,12 @@ reporting-service-5bd9bf5bd9-69rdm   1/1     Running   0          5m
 +
 . From the OpenShift console, open *Observe > Alerting*. Select *All Projects* and clear the *Platform* filter.
 +
-Give it a minute. You should see `PodDisruptionBudgetLimit` (critical), `CatalogServicePodNotReady` (warning), and `UserImportPodNotScheduled` (warning). Give payments a few minutes more and `PaymentErrorRateHigh` (critical) and `PostgresqlTooManyConnections` (warning) show up for `payments-lab`.
+Give it a minute. You should see `PodDisruptionBudgetLimit` (critical), `CatalogServicePodNotReady` (warning), and `UserImportPodNotScheduled` (warning).
 
 [[agentic-troubleshooting]]
 == Agentic Troubleshooting
 
-Somebody left you a trail. Here is what you are walking into:
+Somebody left you a trail. Here is what you will be working to fix today:
 
 [cols="2,2,2",options="header"]
 |===
@@ -90,8 +90,6 @@ Somebody left you a trail. Here is what you are walking into:
 | `payments-lab`
 | `reporting-service` is `quay.io/afalossi/ts01-reporting-service:v1.0.2`, which returns errors.
 |===
-
-*A few small applications are already running so you have something real to ask about.*
 
 === Exercise 1: Investigate the timeout
 

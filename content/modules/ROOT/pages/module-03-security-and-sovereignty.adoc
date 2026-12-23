@@ -6,7 +6,7 @@ Sovereignty and security used to be a review you did after the application was b
 
 Red Hat Zero Trust Workload Identity Manager (ZTWIM) attests each node, and attests the application that runs on that node. That is the sovereignty piece: you can show the work is on infrastructure you operate. It is also the security piece: you verify the platform and the application before you trust them.
 
-The identity only matters if the software is yours. After you have attested the node and the frontend, you put a base image in your own registry, build the frontend from it, sign that build, run it on `local-cluster`, and read the signature back in Red Hat Advanced Cluster Security (RHACS).
+The identity only matters if the software is yours. After you have attested the node and the frontend, you pull a Red Hat Hardened Image into your own registry, build the frontend from it, sign that build, run it on `local-cluster`, and read the signature back in Red Hat Advanced Cluster Security (RHACS).
 
 
 [[application-already-placed]]
@@ -27,16 +27,10 @@ oc --context local-cluster get deploy,svc,route -n patient-portal
 oc --context aws-us get deploy,svc,route -n patient-portal
 ----
 
-=== Verify
-
-* `frontend` is listed on `local-cluster`
-* `frontend` is listed on `aws-us`
-* You did not create a new ApplicationSet
-
 [[node-attestation]]
 == Attest the node
 
-Start with the machine. If you cannot say which node this is, and that it is one you operate, you do not really know where the application is running. A workload is only as trustworthy as the node underneath it, so ZTWIM attests the node before it will attest anything on it.
+Let's start with the machine. If you cannot say which node this is, and that it is one you operate, you do not really know where the application is running. A workload is only as trustworthy as the node underneath it, so ZTWIM attests the node before it will attest anything on it.
 
 .Procedure
 . Confirm the node attestor is enabled and the agents are ready:
@@ -54,6 +48,7 @@ DaemonSetAvailable=True DaemonSet spire-agent is healthy with 3/3 pods ready
 ----
 +
 . Now ask SPIRE who it has attested. You get agents, not a node list. One agent runs on each node, so each block is that node's attestation. The node name is hiding in a selector, `k8s_psat:agent_node_name`.
++
 [source,role="execute"]
 ----
 NS=zero-trust-workload-identity-manager
@@ -67,16 +62,19 @@ AGENT_ID=$(spire agent list | awk '/SPIFFE ID/{print $NF; exit}')
 echo "$AGENT_ID"
 spire agent show -spiffeID "$AGENT_ID"
 ----
-+
+
 `agent list` gives you one block per agent. The SPIFFE ID looks like `spiffe://<trust-domain>/spire/agent/k8s_psat/cluster/<node uid>`. `agent show` is where the names show up. `k8s_psat:agent_node_name` is the node. `k8s_psat:cluster:cluster` is the cluster.
+
+Great! Now we know that ZTWIM has attested the node.
 
 [[workload-identity]]
 == Attest the workload on that node
 
 Perfect. Now you need to attest the workload that runs on that node. Here's how it works:
-- The agent on an attested node inspects the pod: namespace, service account, and labels. 
-- A `ClusterSPIFFEID` says which of those pods may receive an identity. 
-- The workload entry lists the attested node as its parent.
+
+* The agent on an attested node inspects the pod: namespace, service account, and labels.
+* A `ClusterSPIFFEID` says which of those pods may receive an identity.
+* The workload entry lists the attested node as its parent.
 
 Here's the big reason for ZTWIM,
 
@@ -234,7 +232,6 @@ oc --context local-cluster exec -n patient-portal patient-portal-unattested -c i
   openssl x509 -in /opt/spiffe-certs/svid.0.pem -noout -ext subjectAltName
 ----
 +
-+
 *What was different about the attested pod?*
 +
 `patient-portal-identity` is the attested frontend. Its URI ends in `/frontend`, and it also carries `DNS:frontend-service.patient-portal.svc`. `patient-portal-unattested` never matched that registration, so its URI stops at `sa/default` and it has no DNS name. Same namespace. Very different identity.
@@ -385,26 +382,12 @@ oc --context local-cluster exec -n patient-portal patient-portal-rotate -c ident
 +
 The serial should be a different number, and `notBefore` should be later than the first certificate. The identity is still the frontend. ZTWIM issued a replacement. It did not just extend the old one.
 
-=== Verify
-
-* The first route command printed `termination=` with an empty value
-* After the patch, `termination=edge` and `insecure=Redirect`
-* `curl` to `http://` the route host returns a redirect
-* `curl` to `https://` the route host returns a response status
-* `patient-portal-frontend` has `ttl=2m`
-* The second ZTWIM certificate serial is different from the first
-
 [[workload-identity-policy]]
-== Workload identity policy
+== Node attestation policy
 
-You attested the node, then the frontend on that node, and you put TLS on its route. Those checks were on `local-cluster`. The same application is also on `aws-us`. Red Hat Advanced Cluster Management (RHACM) is how you ask both clusters the same question: is ZTWIM on the node, and is the frontend identity in place?
+You attested the node, then the frontend on that node, and you put TLS on its route. Those checks were on `local-cluster`. The same application is also on `aws-us`. Red Hat Advanced Cluster Management (RHACM) is how you ask both clusters the same question: is the ZTWIM node attestor on?
 
-The policy stays in `inform`. It records the requirement and reports each cluster. It does not install ZTWIM for you.
-
-Two things have to be true:
-
-* *Node attestation.* `SpireAgent` named `cluster` has `k8sPSATEnabled` set to `true` and `k8sEnabled` set to `true`. That agent runs on the node. Those two fields are what let ZTWIM attest the node, and then the workload on it.
-* *Workload identity.* `ClusterSPIFFEID` named `patient-portal-frontend` selects namespace `patient-portal` and label `app=frontend`. The identity template ends in `/frontend`. That is the registration you applied.
+The `SpireAgent` named `cluster` has `k8sPSATEnabled` set to `true` and `k8sEnabled` set to `true`. That agent runs on the node. Those two fields are what let ZTWIM attest the node, and then the workload on it.
 
 [[compare-clusters]]
 === Compare the clusters
@@ -433,7 +416,7 @@ metadata:
   namespace: policies
   annotations:
     policy.open-cluster-management.io/standards: NIST-800-53
-    policy.open-cluster-management.io/categories: Workload Identity
+    policy.open-cluster-management.io/categories: Node Attestation
     policy.open-cluster-management.io/controls: Node Attestation
 spec:
   remediationAction: inform
@@ -460,29 +443,6 @@ spec:
                     k8sPSATEnabled: "true"
                   workloadAttestors:
                     k8sEnabled: "true"
-    - objectDefinition:
-        apiVersion: policy.open-cluster-management.io/v1
-        kind: ConfigurationPolicy
-        metadata:
-          name: patient-portal-workload-identity
-        spec:
-          remediationAction: inform
-          severity: high
-          object-templates:
-            - complianceType: musthave
-              objectDefinition:
-                apiVersion: spire.spiffe.io/v1alpha1
-                kind: ClusterSPIFFEID
-                metadata:
-                  name: patient-portal-frontend
-                spec:
-                  podSelector:
-                    matchLabels:
-                      app: frontend
-                  namespaceSelector:
-                    matchLabels:
-                      kubernetes.io/metadata.name: patient-portal
-                  spiffeIDTemplate: 'spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}/frontend'
 ---
 apiVersion: cluster.open-cluster-management.io/v1beta1
 kind: Placement
@@ -521,166 +481,98 @@ subjects:
 . Open *Governance* -> *Policies*. Filter to the `policies` namespace and open `policy-ztwim-identity`.
 . Read the status for `local-cluster` and `aws-us`. `inform` reports the difference and does not create a `SpireAgent` on the cluster that does not have one.
 
-`local-cluster` is where you turned the node attestor on and registered the frontend. That cluster meets the policy. `aws-us` is running patient-portal, and it does not have this `SpireAgent` or this `ClusterSPIFFEID`. That cluster does not meet the policy.
+`local-cluster` is where you turned the node attestor on. That cluster meets the policy. `aws-us` is running patient-portal, and it does not have this `SpireAgent`. That cluster does not meet the policy.
 
-Leave the remediation action on `inform`. `enforce` would try to create those objects on `aws-us`. That cluster does not run the ZTWIM operator, so those objects would not put an agent on its nodes.
-
-=== Verify
-
-[source,role="execute"]
-----
-oc --context local-cluster get policy policy-ztwim-identity -n policies -o jsonpath='{.spec.remediationAction}{"\n"}{range .status.status[*]}{.clustername}{" "}{.compliant}{"\n"}{end}'
-oc --context local-cluster get spireagent cluster -n zero-trust-workload-identity-manager -o jsonpath='k8sPSATEnabled={.spec.nodeAttestor.k8sPSATEnabled}{"\n"}k8sEnabled={.spec.workloadAttestors.k8sEnabled}{"\n"}'
-oc --context local-cluster get clusterspiffeid patient-portal-frontend -o jsonpath='{.spec.spiffeIDTemplate}{"\n"}'
-oc --context aws-us get spireagent cluster -n zero-trust-workload-identity-manager --ignore-not-found
-oc --context aws-us get clusterspiffeid patient-portal-frontend --ignore-not-found
-----
-
-* `remediationAction` is `inform`
-* `local-cluster` is `Compliant`
-* `aws-us` is `NonCompliant`
-* On `local-cluster`, `k8sPSATEnabled` and `k8sEnabled` are `true`, and the frontend identity template ends in `/frontend`
-* The two `aws-us` commands print nothing. The node attestor and the workload identity are not on that cluster
-
-The policy object lives on the hub. `Compliant` means that cluster already has the node attestor and the frontend identity. `NonCompliant` means `aws-us` is running the application without them. If a cluster has no status yet, wait a few seconds and ask again.
 
 [[trusted-supply-chain]]
 == Your own software
 
 The frontend you just attested is still someone else's image. Owning the software means the base image is in your registry, the build is one you ran, the running pod is that build, and the signature says you are the one who produced it.
 
-You will put a Red Hat Universal Base Image in your Quay, rebuild patient-portal from it, sign that image with Red Hat Trusted Artifact Signer, deploy it on `local-cluster`, and read the signature back in Red Hat Advanced Cluster Security (RHACS).
-
 [[own-the-base]]
-=== Own the base image
+=== Pull the hardened image
 
 .Procedure
-. Log in to Quay, and confirm cosign is on this bastion:
+. Pull the hardened image and push it into your registry. Keep `--remove-signatures` on the push. The registry layout changes on the way in, and the push fails without that flag:
 +
-[source,sh,subs="attributes",role="execute"]
+[source,sh,role="execute"]
 ----
 source ~/.bashrc
-cosign version
-podman login https://$QUAY_URL -u $QUAY_USER -p {quay_admin_password}
-----
-+
-. Pull a Universal Base Image and push it into your registry. Keep `--remove-signatures` on the push. The registry layout changes on the way in, and the push fails without that flag:
-+
-[source,sh,subs="attributes",role="execute"]
-----
-source ~/.bashrc
-podman pull registry.access.redhat.com/ubi8/python-312:1-1775513555
-podman tag registry.access.redhat.com/ubi8/python-312:1-1775513555 $QUAY_URL/$QUAY_USER/python-ubi-312:3.12-golden
-podman push --remove-signatures $QUAY_URL/$QUAY_USER/python-ubi-312:3.12-golden
+podman pull registry.access.redhat.com/hi/python:3.12
+podman tag registry.access.redhat.com/hi/python:3.12 $QUAY_URL/$QUAY_USER/python-hi-312:3.12
+podman push --remove-signatures $QUAY_URL/$QUAY_USER/python-hi-312:3.12
 ----
 
 === Verify
 
-* `cosign version` prints a version
-* `python-ubi-312:3.12-golden` is in your Quay project
+* `python-hi-312:3.12` is in your Quay project
 
 [[build-the-frontend]]
 === Build the frontend
 
-The Dockerfile still bases both stages on a public Python image. Point both stages at the base image you just pushed, then build and push the frontend.
+The Dockerfile still bases both stages on a public Python image, and it starts `python`. The hardened image provides `python3`. Point both stages at the image you just pushed, then build and push the frontend. The last command makes that repository public so RHACS can read the signature.
 
 .Procedure
 . Rebuild and push:
 +
-[source,sh,subs="attributes",role="execute"]
+[source,sh,role="execute"]
 ----
 source ~/.bashrc
 cd ~/demo-applications/image-builds/patient-portal-frontend
-sed -i "s|^FROM docker.io/library/python:3.14-slim|FROM $QUAY_URL/$QUAY_USER/python-ubi-312:3.12-golden|g" Dockerfile
-sed -i "s|^FROM docker.io/library/python:3.12-slim|FROM $QUAY_URL/$QUAY_USER/python-ubi-312:3.12-golden|g" Dockerfile
+sed -i "s|^FROM docker.io/library/python:3.14-slim|FROM $QUAY_URL/$QUAY_USER/python-hi-312:3.12|g" Dockerfile
+sed -i "s|^FROM docker.io/library/python:3.12-slim|FROM $QUAY_URL/$QUAY_USER/python-hi-312:3.12|g" Dockerfile
+sed -i 's|ENTRYPOINT \["python",|ENTRYPOINT ["python3",|' Dockerfile
 grep '^FROM' Dockerfile
+grep '^ENTRYPOINT' Dockerfile
 podman build -t $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0 .
 podman push $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
+curl -sk -X POST "https://$QUAY_URL/api/v1/repository/${QUAY_USER}/patient-portal-frontend/changevisibility" \
+  -H "Authorization: Bearer $(cat ~/.config/quay/token)" \
+  -H 'Content-Type: application/json' \
+  -d '{"visibility":"public"}'
 ----
 
 === Verify
 
-* Both `FROM` lines name `python-ubi-312:3.12-golden`
-* `patient-portal-frontend:1.0` is in your Quay project
+* Both `FROM` lines name `python-hi-312:3.12`
+* `ENTRYPOINT` starts `python3`
+* `patient-portal-frontend:1.0` is in your Quay project, and the repository is public
 
 [NOTE]
 ====
-If `~/demo-applications` or cosign is missing, run `bash setup.sh` again from your clone of this lab. That script clones the demo applications and installs cosign.
+If the push is unauthorized, or `~/.config/quay/token` is missing, run the prepare command from the introduction again. That runs `setup.sh`, which logs in to Quay and writes the signer settings.
 ====
 
 [[attest-the-image]]
 === Attest the image
 
-The signature is the attestation. Trusted Artifact Signer issues a short-lived certificate for `jdoe@redhat.com`, and cosign attaches that signature to the image you just pushed.
+The signature is the attestation. Trusted Artifact Signer is already configured on this bastion. It issues a short-lived certificate for `jdoe@redhat.com`, and cosign attaches that signature to the image you just pushed.
 
 .Procedure
-. Point cosign at Trusted Artifact Signer. The issuer field name is not the same on every version, so the commands try both, then fall back to the Keycloak route:
+. Sign the image. When the terminal prints a browser link, open it and sign in as `jdoe@redhat.com` with password `secure`. Paste the verification code back into the terminal:
 +
-[source,sh,subs="attributes",role="execute"]
+[source,sh,role="execute"]
 ----
 source ~/.bashrc
-export TUF_URL=$(oc get tuf -o jsonpath='{.items[0].status.url}' -n trusted-artifact-signer)
-export OIDC_ISSUER_URL=$(oc get fulcio -n trusted-artifact-signer -o jsonpath='{.items[0].spec.config.oidcIssuers[0].issuer}' 2>/dev/null)
-if [ -z "$OIDC_ISSUER_URL" ]; then
-  export OIDC_ISSUER_URL=$(oc get fulcio -n trusted-artifact-signer -o jsonpath='{.items[0].spec.config.OIDCIssuers[0].Issuer}' 2>/dev/null)
-fi
-if [ -z "$OIDC_ISSUER_URL" ]; then
-  KK_HOST=$(oc get route keycloak -n keycloak -o jsonpath='{.spec.host}' 2>/dev/null)
-  if [ -n "$KK_HOST" ]; then export OIDC_ISSUER_URL="https://${KK_HOST}/realms/keycloak"; fi
-fi
-export COSIGN_FULCIO_URL=$(oc get fulcio -o jsonpath='{.items[0].status.url}' -n trusted-artifact-signer)
-export COSIGN_REKOR_URL=$(oc get rekor -o jsonpath='{.items[0].status.url}' -n trusted-artifact-signer)
-export COSIGN_MIRROR=$TUF_URL
-export COSIGN_ROOT=$TUF_URL/root.json
-export COSIGN_OIDC_CLIENT_ID="trusted-artifact-signer"
-export COSIGN_OIDC_ISSUER=$OIDC_ISSUER_URL
-export COSIGN_CERTIFICATE_OIDC_ISSUER=$OIDC_ISSUER_URL
-export COSIGN_YES="true"
-cosign initialize
-echo "$OIDC_ISSUER_URL"
-----
-+
-. Stay in this terminal so cosign still has the Trusted Artifact Signer settings. When the terminal prints a browser link, open it and sign in as `jdoe@redhat.com` with password `secure`. Paste the verification code back into the terminal:
-+
-[source,sh,subs="attributes",role="execute"]
-----
-source ~/.bashrc
-cosign login $QUAY_URL -u $QUAY_USER -p {quay_admin_password}
 cosign sign $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
 cosign tree $QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0
 ----
 
 === Verify
 
-* The issuer URL printed before `cosign initialize` is not empty
 * `cosign tree` lists a signature for `patient-portal-frontend:1.0`
 
 [[run-the-image]]
 === Run it
 
-The signature is on the image in Quay. The cluster is still running the old frontend. Make the repository public so RHACS can read that signature, then point the deployment at the image you signed.
+The signature is on the image in Quay. The cluster is still running the old frontend. The `patient-portal` service account can already pull from your registry. Point the deployment at the image you signed.
 
 .Procedure
-. Publish the repository, give the `default` service account a pull secret, and roll the frontend onto your image:
+. Roll the frontend onto your image:
 +
-[source,sh,subs="attributes",role="execute"]
+[source,sh,role="execute"]
 ----
 source ~/.bashrc
-TOKEN=$(curl -sk -X POST "https://$QUAY_URL/api/v1/user/login" \
-  -H 'Content-Type: application/json' \
-  -d "{\"username\":\"${QUAY_USER}\",\"password\":\"{quay_admin_password}\"}" \
-  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')
-curl -sk -X POST "https://$QUAY_URL/api/v1/repository/${QUAY_USER}/patient-portal-frontend/changevisibility" \
-  -H "Authorization: Bearer ${TOKEN}" \
-  -H 'Content-Type: application/json' \
-  -d '{"visibility":"public"}'
-oc --context local-cluster create secret docker-registry patient-portal-quay -n patient-portal \
-  --docker-server="$QUAY_URL" \
-  --docker-username="$QUAY_USER" \
-  --docker-password="{quay_admin_password}" \
-  --dry-run=client -o yaml | oc --context local-cluster apply -f -
-oc --context local-cluster patch serviceaccount default -n patient-portal --type=merge \
-  -p '{"imagePullSecrets":[{"name":"patient-portal-quay"}]}'
 oc --context local-cluster set image deploy/frontend \
   frontend="$QUAY_URL/$QUAY_USER/patient-portal-frontend:1.0" -n patient-portal
 oc --context local-cluster rollout status deploy/frontend -n patient-portal --timeout=180s
@@ -711,17 +603,13 @@ Open the Red Hat Advanced Cluster Security console: {acs_route}[window=blank]
 |===
 
 .Procedure
-. Print the certificate and the issuer. Copy both. You will paste them into the console:
+. Print the issuer and the Fulcio certificate that `setup.sh` saved. Copy both. You will paste them into the console:
 +
 [source,role="execute"]
 ----
-export COSIGN_FULCIO_URL=$(oc get fulcio -o jsonpath='{.items[0].status.url}' -n trusted-artifact-signer)
-export OIDC_ISSUER_URL=$(oc get fulcio -n trusted-artifact-signer -o jsonpath='{.items[0].spec.config.oidcIssuers[0].issuer}' 2>/dev/null)
-if [ -z "$OIDC_ISSUER_URL" ]; then
-  export OIDC_ISSUER_URL=$(oc get fulcio -n trusted-artifact-signer -o jsonpath='{.items[0].spec.config.OIDCIssuers[0].Issuer}' 2>/dev/null)
-fi
-echo "issuer=${OIDC_ISSUER_URL}"
-curl -fsSL "${COSIGN_FULCIO_URL}/api/v1/rootCertificate"
+source ~/.bashrc
+echo "issuer=${COSIGN_OIDC_ISSUER}"
+cat "$RHTAS_ROOT_PEM"
 ----
 +
 . In the RHACS console, open *Platform Configuration* → *Integrations*.
@@ -749,9 +637,9 @@ Sovereignty, in this lab, is being able to say each workload stayed inside the b
 
 On the fleet that boundary is an RHACM policy. You write down what ZTWIM has to be doing, aim it at both clusters, and read which one meets it.
 
-* **Write the rule.** The node attestor is on, and the frontend identity ends in `/frontend`.
+* **Write the rule.** The node attestor is on.
 * **Aim it at both clusters.** One placement holds `local-cluster` and `aws-us` to that same guardrail.
-* **Read the difference.** `inform` shows `local-cluster` is attesting the node and the frontend. `aws-us` is running the application without that identity.
+* **Read the difference.** `inform` shows `local-cluster` is attesting the node. `aws-us` is running the application without that agent.
 * **Leave it on inform.** The report is the point. `aws-us` does not run the ZTWIM operator, so this policy does not try to create an agent there.
 * **Run an image you signed.** The frontend on `local-cluster` is the build from your Quay, and RHACS verifies that signature with Trusted Artifact Signer.
 
@@ -763,9 +651,9 @@ You started at one node and ended at the fleet.
 * The node proved itself. SPIRE listed an agent identity containing `k8s_psat`.
 * The patient-portal frontend received a workload identity ending in `/frontend`. The pod labeled `app=unattested` received the fallback identity, which stops at the service account.
 * `frontend-patient-route` redirects HTTP to HTTPS. ZTWIM rotated the frontend certificate, and the second serial differed from the first.
-* `policy-ztwim-identity` is `inform`. `local-cluster` is `Compliant`: the node attestor is on, and the frontend identity ends in `/frontend`.
-* `aws-us` is `NonCompliant`. Patient-portal is running there without that `SpireAgent` and without that `ClusterSPIFFEID`.
-* You rebuilt the frontend from a Universal Base Image in your Quay, signed it as `jdoe@redhat.com`, and deployed that image on `local-cluster`.
+* `policy-ztwim-identity` is `inform`. `local-cluster` is `Compliant`: the node attestor is on.
+* `aws-us` is `NonCompliant`. Patient-portal is running there without that `SpireAgent`.
+* You rebuilt the frontend from a Red Hat Hardened Image in your Quay, signed it as `jdoe@redhat.com`, and deployed that image on `local-cluster`.
 * RHACS verifies the `patient-portal-frontend:1.0` signature with the `trusted-artifact-signer` integration.
 
 [.text-center]

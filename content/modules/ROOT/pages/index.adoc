@@ -43,18 +43,19 @@ A few applications are already deployed, so you can spend the time on the work i
 
 === Prepare the lab environment
 
-The consoles and operators are already installed. This command checks that work, installs any workstation tools that are missing, and deploys the demo applications that are not on the clusters yet.
+The consoles and operators are already installed. This command checks that work, installs any workstation tools that are missing, deploys the demo applications that are not on the clusters yet, and logs this bastion into Quay. It also points cosign at Trusted Artifact Signer.
 
 *Procedure*
 
 [start=1]
 . Run this in the *Terminal* tab. It usually takes a minute or two. The tip below is closer to the truth if the cluster is still settling.
 +
-[source,sh,role=execute]
+[source,sh,subs="attributes",role=execute]
 ----
 cd ~
 if [ ! -d rh1-ocp5-opp ]; then git clone https://github.com/rhpds/rh1-ocp5-opp.git; fi
 cd rh1-ocp5-opp
+export QUAY_PASSWORD='{quay_admin_password}'
 bash setup.sh
 ----
 
